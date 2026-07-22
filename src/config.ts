@@ -7,9 +7,8 @@ export interface IntroConfig {
   enabled: boolean;
   videoPath: string;
   fps: number;
-  maxWidth: number;
-  minRows: number;
-  maxRows: number;
+  maxWidth: number | null;
+  maxRows: number | null;
   volume: number;
   nativeBinary: string | undefined;
 }
@@ -18,9 +17,8 @@ export const DEFAULT_CONFIG: Readonly<IntroConfig> = Object.freeze({
   enabled: true,
   videoPath: "/Users/liuqingyuan/Downloads/五条悟视频.mp4",
   fps: 15,
-  maxWidth: 80,
-  minRows: 12,
-  maxRows: 20,
+  maxWidth: null,
+  maxRows: null,
   volume: 100,
   nativeBinary: undefined,
 });
@@ -30,7 +28,6 @@ const CONFIG_KEYS = new Set<keyof IntroConfig>([
   "videoPath",
   "fps",
   "maxWidth",
-  "minRows",
   "maxRows",
   "volume",
   "nativeBinary",
@@ -57,6 +54,10 @@ export function resolveIntroConfig(...layers: unknown[]): IntroConfig {
     if (!isRecord(layer)) throw new Error("pi-video-intro config must be a JSON object");
 
     for (const [key, value] of Object.entries(layer)) {
+      if (key === "minRows") {
+        integerInRange(value, "minRows", 1, 512);
+        continue;
+      }
       if (!CONFIG_KEYS.has(key as keyof IntroConfig)) {
         throw new Error(`Unknown pi-video-intro config key: ${key}`);
       }
@@ -100,14 +101,22 @@ function validateConfig(config: IntroConfig): void {
     throw new Error("videoPath must be a non-empty string");
   }
   integerInRange(config.fps, "fps", 1, 60);
-  integerInRange(config.maxWidth, "maxWidth", 20, 240);
-  integerInRange(config.minRows, "minRows", 1, 60);
-  integerInRange(config.maxRows, "maxRows", 1, 60);
+  nullableIntegerInRange(config.maxWidth, "maxWidth", 20, 1024);
+  nullableIntegerInRange(config.maxRows, "maxRows", 1, 512);
   integerInRange(config.volume, "volume", 0, 100);
-  if (config.minRows > config.maxRows) throw new Error("minRows must not exceed maxRows");
   if (config.nativeBinary !== undefined && (typeof config.nativeBinary !== "string" || config.nativeBinary.length === 0)) {
     throw new Error("nativeBinary must be a non-empty string when provided");
   }
+}
+
+function nullableIntegerInRange(
+  value: unknown,
+  name: string,
+  minimum: number,
+  maximum: number,
+): asserts value is number | null {
+  if (value === null) return;
+  integerInRange(value, name, minimum, maximum);
 }
 
 function integerInRange(value: unknown, name: string, minimum: number, maximum: number): asserts value is number {

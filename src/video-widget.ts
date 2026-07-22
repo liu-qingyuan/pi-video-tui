@@ -4,6 +4,9 @@ import type { VideoFrame } from "./frame-buffer.ts";
 import { renderBlankFrame, renderHalfBlock } from "./half-block-renderer.ts";
 import { shouldDismissVideo } from "./input-controller.ts";
 
+const MAX_FRAMEBUFFER_WIDTH = 1024;
+const MAX_FRAMEBUFFER_ROWS = 512;
+
 export interface VideoFrameSource {
   latestFrame(): VideoFrame | undefined;
   start(width: number, height: number): void;
@@ -17,11 +20,11 @@ export interface VideoLayout {
   pixelHeight: number;
 }
 
-export class VideoOverlay implements Component {
+export class VideoWidget implements Component {
   private readonly source: VideoFrameSource;
   private readonly config: IntroConfig;
   private readonly onClose: () => void;
-  private readonly availableRows: () => number;
+  private readonly availableRows: (width: number) => number;
   private lastRequestedSize: string | undefined;
   private closed = false;
 
@@ -29,7 +32,7 @@ export class VideoOverlay implements Component {
     source: VideoFrameSource,
     config: IntroConfig,
     onClose: () => void,
-    availableRows: () => number = () => config.maxRows,
+    availableRows: (width: number) => number,
   ) {
     this.source = source;
     this.config = config;
@@ -40,7 +43,7 @@ export class VideoOverlay implements Component {
   render(width: number): string[] {
     if (this.closed) return [];
 
-    const layout = computeVideoLayout(width, this.config, this.availableRows());
+    const layout = computeVideoLayout(width, this.config, this.availableRows(width));
     const sizeKey = `${layout.columns}x${layout.pixelHeight}`;
     if (this.lastRequestedSize === undefined) {
       this.lastRequestedSize = sizeKey;
@@ -74,13 +77,19 @@ export class VideoOverlay implements Component {
 export function computeVideoLayout(
   width: number,
   config: IntroConfig,
-  availableRows: number = config.maxRows,
+  availableRows: number,
 ): VideoLayout {
   const availableColumns = Math.max(1, Math.floor(width));
-  const columns = Math.min(availableColumns, config.maxWidth);
-  const rowLimit = Math.max(1, Math.min(config.maxRows, Math.floor(availableRows)));
-  const minimumRows = Math.min(config.minRows, rowLimit);
-  const aspectRows = Math.round((columns * 9) / 32);
-  const rows = Math.min(rowLimit, Math.max(minimumRows, aspectRows));
+  const availableTerminalRows = Math.max(1, Math.floor(availableRows));
+  const columns = Math.min(
+    availableColumns,
+    config.maxWidth ?? availableColumns,
+    MAX_FRAMEBUFFER_WIDTH,
+  );
+  const rows = Math.min(
+    availableTerminalRows,
+    config.maxRows ?? availableTerminalRows,
+    MAX_FRAMEBUFFER_ROWS,
+  );
   return { columns, rows, pixelHeight: rows * 2 };
 }

@@ -26,8 +26,8 @@ flowchart LR
     output -->|"PIV1 二进制帧"| client["TypeScript NativeClient"]
     client --> latest["Latest-frame buffer"]
     latest --> renderer["Half-block renderer"]
-    renderer --> overlay["Pi TUI Overlay"]
-    overlay --> tui["Pi TUI renderer"]
+    renderer --> widget["Pi aboveEditor Widget"]
+    widget --> tui["Pi TUI renderer"]
     client -->|"resize / stop"| sidecar
     mpv --> events["Rust event thread"]
 ```
@@ -51,9 +51,11 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
+    actor User as 用户
     participant Pi as Pi runtime
+    participant Editor as Pi editor
     participant Ext as VideoIntroExtension
-    participant UI as Pi Overlay
+    participant UI as aboveEditor Widget
     participant Client as NativeClient
     participant Native as Rust render thread
     participant Output as Latest-frame output
@@ -61,12 +63,15 @@ sequenceDiagram
     participant Mpv as libmpv
     participant Audio as 系统音频
     Pi->>Ext: session_start reason=startup
-    Ext->>UI: custom overlay
-    Ext->>Client: start config
-    Client->>Native: spawn(video, size, fps)
-    Native->>Mpv: create + initialize + render context
+    Ext->>UI: setWidget placement aboveEditor
+    Ext-->>Pi: session_start handler 完成
+    UI->>Client: first render width and height
+    Client->>Native: spawn video size fps
+    Native->>Mpv: create initialize render context
     Native->>Events: start event loop
     Mpv->>Audio: 播放音频
+    User->>Pi: 普通字符或 Enter
+    Pi->>Editor: 正常输入和提交
     loop 最多 15 FPS
         Mpv-->>Native: render update
         Native->>Output: replace latest rgb0 frame
@@ -75,11 +80,15 @@ sequenceDiagram
         Client-->>UI: requestRender
         UI->>UI: half-block render
     end
-    Mpv-->>Native: end-file
-    Native-->>Client: end
-    Client-->>UI: close
+    alt 视频自然结束
+        Mpv-->>Native: end-file
+        Native-->>Client: end
+    else 用户跳过
+        User->>Ext: Escape 或 Ctrl+C
+        Ext->>Client: stop
+    end
+    Ext->>UI: remove Widget by key
     Ext->>Client: dispose
-    Ext-->>Pi: session_start handler 完成
 ```
 
 ## 状态图：当前
@@ -102,7 +111,8 @@ stateDiagram-v2
     Dormant --> Skipped: 非 startup、禁用或非 TUI
     Starting --> Playing: sidecar ready
     Starting --> Failed: 配置、spawn 或 libmpv 错误
-    Playing --> Resizing: Overlay 尺寸稳定变化
+    Playing --> Playing: 普通输入继续进入 Pi editor
+    Playing --> Resizing: 终端宽高变化
     Resizing --> Playing: 新 framebuffer 生效
     Playing --> Stopping: EOF、跳过或 session shutdown
     Stopping --> Finished: render context、mpv、pipe 已释放
@@ -142,11 +152,11 @@ classDiagram
     class IntroConfig {
         +videoPath: string
         +fps: number
-        +maxWidth: number
-        +maxRows: number
+        +maxWidth: number or null
+        +maxRows: number or null
         +volume: number
     }
-    class VideoOverlay {
+    class VideoWidget {
         +render(width) string[]
         +handleInput(data)
         +dispose()
@@ -185,9 +195,9 @@ classDiagram
         +shutdown()
     }
     VideoIntroExtension --> IntroConfig
-    VideoIntroExtension --> VideoOverlay
-    VideoOverlay --> NativeClient
-    VideoOverlay --> HalfBlockRenderer
+    VideoIntroExtension --> VideoWidget
+    VideoWidget --> NativeClient
+    VideoWidget --> HalfBlockRenderer
     NativeClient --> FrameParser
     NativeClient --> NativeSidecar: stdin/stdout IPC
     NativeSidecar --> FrameRateGate
@@ -196,11 +206,20 @@ classDiagram
     NativeSidecar --> MpvPlayer
 ```
 
+## mpv 尺寸依据
+
+mpv 的原生窗口先取视频 display size，乘以 `window-scale`，再应用 `autofit` 限制（[`win_state.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/win_state.c#L88-L128)）。`autofit` 在目标 box 与视频宽高比不一致时缩小一边，不改变宽高比（[`win_state.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/win_state.c#L38-L65)）。在给定 fullscreen/window surface 后，`keepaspect` 根据 surface 和源视频计算目标矩形及边距（[`aspect.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/aspect.c#L130-L186)）。
+
+libmpv Software Render API 不创建 OS 窗口，因此 Pi Widget 就是输出 surface：默认占用 editor 上方完整可用区域，mpv 在该 surface 内保持 16:9 内容比例并添加必要黑边。这对应 mpv fullscreen 的 surface 行为；`maxWidth`/`maxRows` 则对应可选的 autofit 上限。
+
 ## 固定设计决策
 
 1. mpv 是唯一的播放时钟和音频输出者；TypeScript 的刷新节流不控制媒体时间。
 2. sidecar 按 libmpv 源 FPS 和配置目标 FPS 维护帧预算；每个更新执行 emit 或 skip，不排队补发。
 3. IPC 的 stdout 只承载带长度前缀的 `PIV1` 二进制消息；日志只写 stderr。
-4. framebuffer 使用 `rgb0`，每行 stride 向 64 字节对齐，目标高度为 Overlay 行数乘二。
-5. 只有 `session_start.reason === "startup"` 才自动播放；`reload/new/resume/fork` 不重复播放。
-6. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。
+4. framebuffer 使用 `rgb0`，每行 stride 向 64 字节对齐，目标高度为 Widget 行数乘二。
+5. Widget 默认使用终端全宽及 editor 上方全部可用高度；`render(width)`、终端行数或标准 editor 可见行数变化时，只在尺寸键变化后发送 resize。
+6. libmpv 显式使用 `keepaspect=yes`，在完整 surface 内保持视频宽高比并按需留黑边。
+7. 只有 `session_start.reason === "startup"` 才自动播放；挂载后 handler 立即返回，`reload/new/resume/fork` 不重复播放。
+8. Widget 使用 `placement: "aboveEditor"`；普通输入留给 Pi，只有 Escape/Ctrl+C 被 listener 消费。
+9. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。

@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 6 files, 10 tests passed
+TypeScript: 8 files, 17 tests passed
 Rust: 5 tests passed (protocol, aligned renderer, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -18,14 +18,16 @@ npm audit --omit=dev: 0 vulnerabilities
 - fragmented PIV1 message parsing；
 - `rgb0` stride padding；
 - true-color half-block mapping；
-- config layering and validation；
+- config layering, legacy `minRows` migration, and validation；
 - latest-frame replacement and resize deduplication；
-- stable Overlay line width/height and dismissal；
+- capped and full-surface Widget geometry, terminal resize, and dismissal；
 - startup-only lifecycle gate；
 - native 64-byte allocation alignment and header layout；
 - 30→15 FPS alternating emit/skip and low-FPS passthrough；
 - slow-pipe latest-frame replacement；
-- stdin `EPIPE` handling and exact first Widget size。
+- stdin `EPIPE` handling and exact first Widget size；
+- Escape/Ctrl+C-only dismissal and character-key passthrough；
+- `aboveEditor` Widget placement, multiline editor sizing, immediate handler completion, keyed cleanup, and shutdown/config-load race。
 
 ## Native media probe
 
@@ -42,7 +44,7 @@ output backend: coreaudio
 exit: 0
 ```
 
-Native 探针 CPU：0.19s user + 0.06s system / 3.65s wall，约占一个 CPU core 的 7%。真实 Pi Overlay 另取 9 个一秒样本：Pi/Node 平均 17.0%、峰值 26.0%；native 平均 3.3%、峰值 12.4%；保守峰值和 38.4%，低于 80% 阈值。
+Native 探针 CPU：0.19s user + 0.06s system / 3.65s wall，约占一个 CPU core 的 7%。全尺寸 Pi Widget 在 160×50 终端取 8 个一秒样本：Pi/Node + native 平均 16.1%、峰值 22.1%；在 240×70 终端取 5 个样本：平均 29.4%、峰值 31.6%。两组均低于 80% 阈值。
 
 ## Pi TUI end-to-end
 
@@ -54,19 +56,27 @@ PI_OFFLINE=1 \
 pi --offline --no-extensions -e ./src/index.ts
 ```
 
-播放 5 秒后向 Overlay 发送 `q`，再正常退出 Pi。结果：
+视频播放期间向 Pi 输入 `qINPUT_KEPT`，画面继续播放；随后按 Ctrl+C 关闭视频并追加 `_AFTER`。最终 editor 中 `qINPUT_KEPT_AFTER` 完整可见，证明 `q` 不会跳过，且播放 listener 消费 Ctrl+C 时不会清空 Pi 输入。结果：
 
 ```text
 Pi exit code: 0
-TUI log bytes: 3,455,540
-half-block characters: 90,480
-24-bit color sequences: 181,661
+TUI log bytes: 7,744,799
+qINPUT_KEPT visible during playback: true
+video active after q: true
+qINPUT_KEPT_AFTER preserved after Ctrl+C: true
+video removed after Ctrl+C: true
+half-block characters: 201,840
+24-bit color sequences: 404,683
 alternate-screen enter sequences: 0
 playback/config/protocol errors: 0
 remaining pi-video-intro-native processes: 0
 ```
 
-这些序列来自 `PI_TUI_WRITE_LOG`，即 Pi renderer 的最终输出。sidecar stdout 被 Node pipe 捕获并只含 PIV1 binary frames，因此该证据区分了“Pi Overlay 合成”与“mpv 直接接管终端”。
+另在视频播放中对空 editor 发送 Ctrl+D，Pi 通过 `session_shutdown` 正常退出且 sidecar 已释放。播放期间提交 `/reload` 也会移除旧 Widget 并将 sidecar 降到 0；新 session 的 reason 为 `reload`，不会重复播放。
+
+位置与 resize 另用固定尺寸 pseudo-terminal 验证：120×40 时视频占第 3–35 行、editor 输入占第 37 行，视频每行宽 120；窗口改为 160×50 后，视频自动变为第 3–45 行、editor 输入占第 47 行，每行宽 160。两次视频末行都严格位于 editor 上方。在 120×40 中把 editor 从 1 行扩展到 10 行时，视频从 33 行自动缩到 24 行，`line-1` 到 `line-10` 均可见。
+
+这些序列来自 Pi renderer 的最终输出。sidecar stdout 被 Node pipe 捕获并只含 PIV1 binary frames，因此该证据区分了“Pi Widget 合成”与“mpv 直接接管终端”。
 
 ## Package discovery and failure recovery
 
@@ -78,14 +88,15 @@ remaining pi-video-intro-native processes: 0
 
 ## Natural EOF and Pi recovery
 
-另一次 pseudo-terminal 会话未发送跳过键，完整播放 31.2 秒视频。第 37 秒发送 `EOF_MARKER`，该文本出现在 Pi editor 的 TUI 日志中，证明 Overlay 已因 EOF 自动关闭且正常输入已恢复。
+另一次 pseudo-terminal 会话未发送跳过键，完整播放 31.2 秒视频。第 29 秒画面仍存在，第 34 秒 Widget 已自动移除；随后 `EOF_WIDGET_MARKER` 正常进入 Pi editor。会话退出码为 0，且没有 alternate-screen 序列、播放错误或残留 sidecar。
 
 ```text
 Pi exit code: 0
-TUI log bytes: 27,437,597
-EOF_MARKER accepted by Pi editor: true
-half-block characters: 726,024
-24-bit color sequences: 1,456,956
+TUI log bytes: 69,828,100
+video active at 29 seconds: true
+video removed at 34 seconds: true
+EOF_WIDGET_MARKER accepted by Pi editor: true
+half-block characters: 1,843,800
 alternate-screen enter sequences: 0
 playback/config/protocol errors: 0
 remaining pi-video-intro-native processes: 0

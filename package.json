@@ -1,7 +1,7 @@
 {
   "name": "pi-video-intro",
   "version": "0.1.0",
-  "description": "Play a libmpv-backed video with audio inside a Pi TUI overlay at startup.",
+  "description": "Play a responsive libmpv video with audio above the Pi TUI editor at startup.",
   "type": "module",
   "license": "MIT",
   "keywords": [

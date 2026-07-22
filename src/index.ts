@@ -1,29 +1,37 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
 import { loadIntroConfig, type IntroConfig } from "./config.ts";
+import { shouldDismissVideo } from "./input-controller.ts";
 import { NativeClient, resolveNativeBinary } from "./native-client.ts";
-import { VideoOverlay } from "./video-overlay.ts";
+import { VideoWidget } from "./video-widget.ts";
+
+const VIDEO_WIDGET_KEY = "pi-video-intro";
+const FIXED_LAYOUT_ROWS = 6;
+const MAX_EDITOR_PADDING_COLUMNS = 6;
 
 interface ActivePlayback {
-  client: NativeClient;
-  overlay: VideoOverlay;
+  close(): Promise<void>;
 }
 
 export default function videoIntroExtension(pi: ExtensionAPI): void {
   let activePlayback: ActivePlayback | undefined;
+  let shuttingDown = false;
 
   pi.on("session_start", async (event, ctx) => {
-    if (!shouldAutoplay(event.reason, ctx.mode, true)) return;
+    if (shuttingDown || !shouldAutoplay(event.reason, ctx.mode, true)) return;
 
     let config: IntroConfig;
     try {
       config = await loadIntroConfig(ctx.cwd, ctx.isProjectTrusted());
     } catch (error) {
-      ctx.ui.notify(`pi-video-intro config error: ${errorMessage(error)}`, "error");
+      if (!shuttingDown) {
+        ctx.ui.notify(`pi-video-intro config error: ${errorMessage(error)}`, "error");
+      }
       return;
     }
-    if (!shouldAutoplay(event.reason, ctx.mode, config.enabled)) return;
+    if (shuttingDown || !shouldAutoplay(event.reason, ctx.mode, config.enabled)) return;
 
     const binaryPath = resolveNativeBinary(config.nativeBinary);
     try {
@@ -34,27 +42,49 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
         process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK,
       );
     } catch (error) {
-      ctx.ui.notify(`pi-video-intro: ${errorMessage(error)}`, "error");
+      if (!shuttingDown) ctx.ui.notify(`pi-video-intro: ${errorMessage(error)}`, "error");
       return;
     }
-
-    let playbackError: Error | undefined;
-    let localPlayback: ActivePlayback | undefined;
+    if (shuttingDown) return;
 
     try {
-      await ctx.ui.custom<void>(
-        (tui, _theme, _keybindings, done) => {
-          let closed = false;
-          let overlay: VideoOverlay;
-          const close = () => {
-            if (closed) return;
-            closed = true;
-            overlay.dispose();
-            done(undefined);
+      ctx.ui.setWidget(
+        VIDEO_WIDGET_KEY,
+        (tui) => {
+          let client: NativeClient;
+          let widget: VideoWidget;
+          let unsubscribeTerminalInput: () => void = () => {};
+          let cleanupPromise: Promise<void> | undefined;
+          let playback: ActivePlayback;
+
+          const close = (): Promise<void> => {
+            if (cleanupPromise) return cleanupPromise;
+
+            cleanupPromise = (async () => {
+              try {
+                unsubscribeTerminalInput();
+              } finally {
+                try {
+                  ctx.ui.setWidget(VIDEO_WIDGET_KEY, undefined);
+                } finally {
+                  widget.dispose();
+                  client.stop();
+                  await client.dispose();
+                }
+              }
+            })()
+              .catch((error) => {
+                ctx.ui.notify(`pi-video-intro cleanup failed: ${errorMessage(error)}`, "error");
+              })
+              .finally(() => {
+                if (activePlayback === playback) activePlayback = undefined;
+              });
+            return cleanupPromise;
           };
 
-          const visibleRows = () => Math.max(1, tui.terminal.rows - 2);
-          const client = new NativeClient(
+          const availableRows = (width: number) =>
+            computeAvailableVideoRows(tui.terminal.rows, width, ctx.ui.getEditorText());
+          client = new NativeClient(
             {
               binaryPath,
               videoPath: config.videoPath,
@@ -64,52 +94,59 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
             {
               onReady: () => tui.requestRender(),
               onFrame: () => tui.requestRender(),
-              onEnd: close,
+              onEnd: () => void close(),
               onError: (error) => {
-                playbackError = error;
-                close();
+                ctx.ui.notify(`pi-video-intro playback failed: ${error.message}`, "error");
+                void close();
               },
             },
           );
 
-          overlay = new VideoOverlay(client, config, close, visibleRows);
-          localPlayback = { client, overlay };
-          activePlayback = localPlayback;
-          return overlay;
+          widget = new VideoWidget(client, config, () => void close(), availableRows);
+          playback = { close };
+          activePlayback = playback;
+          unsubscribeTerminalInput = ctx.ui.onTerminalInput((data) => {
+            if (!shouldDismissVideo(data)) return;
+            void close();
+            return { consume: true };
+          });
+          return widget;
         },
-        {
-          overlay: true,
-          overlayOptions: {
-            width: config.maxWidth,
-            maxHeight: config.maxRows,
-            anchor: "center",
-            margin: 1,
-          },
-        },
+        { placement: "aboveEditor" },
       );
     } catch (error) {
-      playbackError = error instanceof Error ? error : new Error(String(error));
-    } finally {
-      localPlayback?.overlay.dispose();
-      await localPlayback?.client.dispose();
-      if (activePlayback === localPlayback) activePlayback = undefined;
-    }
-
-    if (playbackError) {
-      ctx.ui.notify(`pi-video-intro playback failed: ${playbackError.message}`, "error");
+      const playback = activePlayback;
+      activePlayback = undefined;
+      await playback?.close();
+      ctx.ui.notify(`pi-video-intro setup failed: ${errorMessage(error)}`, "error");
     }
   });
 
   pi.on("session_shutdown", async () => {
+    shuttingDown = true;
     const playback = activePlayback;
     activePlayback = undefined;
-    playback?.overlay.dispose();
-    await playback?.client.dispose();
+    await playback?.close();
   });
 }
 
 export function shouldAutoplay(reason: string, mode: string, enabled: boolean): boolean {
   return enabled && reason === "startup" && mode === "tui";
+}
+
+export function computeAvailableVideoRows(
+  terminalRows: number,
+  width: number,
+  editorText: string,
+): number {
+  const rows = Math.max(1, Math.floor(terminalRows));
+  const editorWidth = Math.max(1, Math.floor(width) - MAX_EDITOR_PADDING_COLUMNS);
+  const editorContentRows = editorText.split("\n").reduce((total, line) => {
+    return total + Math.max(1, Math.ceil(visibleWidth(line) / editorWidth));
+  }, 0);
+  const maxEditorRows = Math.max(5, Math.floor(rows * 0.3));
+  const visibleEditorRows = Math.min(editorContentRows, maxEditorRows);
+  return Math.max(1, rows - FIXED_LAYOUT_ROWS - visibleEditorRows);
 }
 
 async function assertFile(path: string, description: string, mode: number): Promise<void> {

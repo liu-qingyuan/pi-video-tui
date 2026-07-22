@@ -176,6 +176,7 @@ impl MpvPlayer {
             ("profile", "sw-fast"),
             ("hwdec", "no"),
             ("audio-display", "no"),
+            ("keepaspect", "yes"),
             ("keep-open", "no"),
             ("force-window", "no"),
             ("audio-client-name", "pi-video-intro"),

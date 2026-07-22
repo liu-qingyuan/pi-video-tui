@@ -1,11 +1,11 @@
 # pi-video-intro
 
-Pi Coding Agent 启动扩展：使用 Rust sidecar 和 libmpv，在真正的 Pi TUI Overlay 内播放视频，并由同一个 libmpv 实例输出系统音频。
+Pi Coding Agent 启动扩展：使用 Rust sidecar 和 libmpv，在 Pi TUI 输入框正上方的原生 Widget 内播放视频，并由同一个 libmpv 实例输出系统音频。
 
 ```text
 video file -> libmpv -> CoreAudio
                     -> Software Render API (rgb0)
-                    -> PIV1 IPC -> latest frame -> half-block -> Pi Overlay
+                    -> PIV1 IPC -> latest frame -> half-block -> Pi aboveEditor Widget
 ```
 
 当前默认素材：
@@ -18,13 +18,14 @@ video file -> libmpv -> CoreAudio
 
 ## 已实现
 
-- 只监听 `session_start` 的 `startup` 原因；`reload/new/resume/fork` 不重播。
+- 只监听 `session_start` 的 `startup` 原因；挂载后立即返回，`reload/new/resume/fork` 不重播。
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
-- framebuffer 宽度等于 Widget 列数，高度等于 Widget 行数乘二。
-- 默认最多 80 列、20 行、15 FPS。
+- framebuffer 宽度等于 Widget 当前列数，高度等于 Widget 当前行数乘二。
+- 默认使用终端全宽和输入区上方全部可用高度；终端 resize 或 editor 折行/增行时更新 framebuffer，帧率为 15 FPS。
+- 显式启用 mpv `keepaspect=yes`，由 mpv 在完整 surface 内按视频宽高比缩放并添加必要黑边。
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
-- `q`、Escape 或 Ctrl+C 可跳过；EOF 后 Overlay 自动消失。
+- Widget 使用 `placement: "aboveEditor"`，始终位于输入框上方且不抢焦点：普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过；EOF 后自动消失。
 - shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
 - render thread 只调用 `mpv_render_*`；普通事件与 property 查询在专用 event thread。
 - sidecar stdout 只承载 PIV1 二进制消息；独立 output thread 只保留一个 latest-frame slot，从不写终端 ANSI。
@@ -93,9 +94,8 @@ pi install /Users/liuqingyuan/work/pi-video-intro
   "enabled": true,
   "videoPath": "/Users/liuqingyuan/Downloads/五条悟视频.mp4",
   "fps": 15,
-  "maxWidth": 80,
-  "minRows": 12,
-  "maxRows": 20,
+  "maxWidth": null,
+  "maxRows": null,
   "volume": 100,
   "nativeBinary": "/optional/custom/pi-video-intro-native"
 }
@@ -106,11 +106,12 @@ pi install /Users/liuqingyuan/work/pi-video-intro
 | `enabled` | boolean | `true` |
 | `videoPath` | 可读文件路径 | 当前五条悟视频路径 |
 | `fps` | 1–60 | `15` |
-| `maxWidth` | 20–240 列 | `80` |
-| `minRows` | 1–60 行 | `12` |
-| `maxRows` | 1–60 行 | `20` |
+| `maxWidth` | `null` 或 20–1024 列；可选宽度上限 | `null`（终端全宽） |
+| `maxRows` | `null` 或 1–512 行；可选高度上限 | `null`（输入区上方全部可用高度） |
 | `volume` | 0–100 | `100` |
 | `nativeBinary` | 可执行文件路径或省略 | 自动查找 |
+
+早期配置中的 `minRows` 仍会被接受以便迁移，但全尺寸 Widget 不再使用该字段。
 
 环境覆盖：
 
@@ -155,10 +156,10 @@ Pi TUI 端到端证据见 [`docs/verification.md`](docs/verification.md)。
 src/
   index.ts                 Pi lifecycle integration
   config.ts                layered validated config
-  video-overlay.ts         Pi Component implementation
+  video-widget.ts          responsive aboveEditor Pi Component
   half-block-renderer.ts   rgb0 to true-color half blocks
   frame-buffer.ts          PIV1 stream parser and latest frame type
-  input-controller.ts      overlay dismissal input
+  input-controller.ts      video dismissal input
   native-client.ts         sidecar lifecycle and IPC
 native/
   src/main.rs              player loop and frame throttling

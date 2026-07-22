@@ -42,11 +42,11 @@ resize <width> <height>
 stop
 ```
 
-首次尺寸来自 Pi `Component.render(width)` 的真实 Widget 宽度。后续重复尺寸在 TypeScript Overlay、NativeClient 和 Rust loop 三处均会被去重。`stop` 使播放循环结束；`MpvPlayer` 依次停止 event thread、释放 render context、销毁 mpv handle，output thread 随后刷出 END 并退出。
+首次尺寸来自 Pi `Component.render(width)` 的真实 Widget 宽度以及当前终端可用行数。终端 resize 或标准 editor 的可见折行数变化后，`VideoWidget` 重新计算全宽 surface；重复尺寸在 `VideoWidget`、NativeClient 和 Rust loop 三处均会被去重。`stop` 使播放循环结束；`MpvPlayer` 依次停止 event thread、释放 render context、销毁 mpv handle，output thread 随后刷出 END 并退出。
 
 ## Limits
 
 - TypeScript parser 最大 payload：8 MiB。
 - native surface 最大单边：1024 pixels。
-- extension 配置最大 Widget 宽度：240 columns；最大高度：60 rows，即 120 pixels。
+- extension 默认使用终端全宽和 editor 上方全部可用高度；可选 cap 最大为 1024 columns、512 rows（即 1024 pixels 高）。
 - 未知 kind、错误 magic、错误 stride 或 geometry mismatch 均为 protocol error，播放立即停止。
