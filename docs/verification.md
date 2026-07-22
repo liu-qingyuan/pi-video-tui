@@ -20,7 +20,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - true-color half-block mapping；
 - config layering, legacy `minRows` migration, and validation；
 - latest-frame replacement and resize deduplication；
-- capped and full-surface Widget geometry, terminal resize, and dismissal；
+- capped 16:9 autofit Widget geometry, terminal resize, and dismissal；
 - startup-only lifecycle gate；
 - native 64-byte allocation alignment and header layout；
 - 30→15 FPS alternating emit/skip and low-FPS passthrough；
@@ -44,7 +44,7 @@ output backend: coreaudio
 exit: 0
 ```
 
-Native 探针 CPU：0.19s user + 0.06s system / 3.65s wall，约占一个 CPU core 的 7%。全尺寸 Pi Widget 在 160×50 终端取 8 个一秒样本：Pi/Node + native 平均 16.1%、峰值 22.1%；在 240×70 终端取 5 个样本：平均 29.4%、峰值 31.6%。两组均低于 80% 阈值。
+Native 探针 CPU：0.19s user + 0.06s system / 3.65s wall，约占一个 CPU core 的 7%。此前的大面积压力测试在 160×50 终端取 8 个一秒样本：Pi/Node + native 平均 16.1%、峰值 22.1%；在 240×70 终端取 5 个样本：平均 29.4%、峰值 31.6%。两组均低于 80% 阈值。
 
 ## Pi TUI end-to-end
 
@@ -74,7 +74,9 @@ remaining pi-video-intro-native processes: 0
 
 另在视频播放中对空 editor 发送 Ctrl+D，Pi 通过 `session_shutdown` 正常退出且 sidecar 已释放。播放期间提交 `/reload` 也会移除旧 Widget 并将 sidecar 降到 0；新 session 的 reason 为 `reload`，不会重复播放。
 
-位置与 resize 另用固定尺寸 pseudo-terminal 验证：120×40 时视频占第 3–35 行、editor 输入占第 37 行，视频每行宽 120；窗口改为 160×50 后，视频自动变为第 3–45 行、editor 输入占第 47 行，每行宽 160。两次视频末行都严格位于 editor 上方。在 120×40 中把 editor 从 1 行扩展到 10 行时，视频从 33 行自动缩到 24 行，`line-1` 到 `line-10` 均可见。
+位置与 resize 另用固定尺寸 pseudo-terminal 验证：120×40 时视频为 117×33，居中在第 2–118 列、editor 输入占第 37 行；窗口改为 160×50 后，视频自动变为 152×43，居中在第 5–156 列、editor 输入占第 47 行。两次视频末行都严格位于 editor 上方。在 120×40 中把 editor 从 1 行扩展到 10 行时，视频从 33 行自动缩到 24 行，`line-1` 到 `line-10` 均可见。
+
+对 `117×66`、`152×86`、`85×48`、`160×90` 四组 framebuffer 各检查 30 帧，四组均没有整像素黑边。
 
 这些序列来自 Pi renderer 的最终输出。sidecar stdout 被 Node pipe 捕获并只含 PIV1 binary frames，因此该证据区分了“Pi Widget 合成”与“mpv 直接接管终端”。
 

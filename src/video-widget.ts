@@ -6,6 +6,8 @@ import { shouldDismissVideo } from "./input-controller.ts";
 
 const MAX_FRAMEBUFFER_WIDTH = 1024;
 const MAX_FRAMEBUFFER_ROWS = 512;
+const VIDEO_ASPECT_WIDTH = 16;
+const VIDEO_ASPECT_HEIGHT = 9;
 
 export interface VideoFrameSource {
   latestFrame(): VideoFrame | undefined;
@@ -54,9 +56,10 @@ export class VideoWidget implements Component {
     }
 
     const frame = this.source.latestFrame();
-    return frame
+    const lines = frame
       ? renderHalfBlock(frame, layout.columns, layout.rows)
       : renderBlankFrame(layout.columns, layout.rows);
+    return centerLines(lines, width, layout.columns);
   }
 
   handleInput(data: string): void {
@@ -81,15 +84,31 @@ export function computeVideoLayout(
 ): VideoLayout {
   const availableColumns = Math.max(1, Math.floor(width));
   const availableTerminalRows = Math.max(1, Math.floor(availableRows));
-  const columns = Math.min(
+  const maxColumns = Math.min(
     availableColumns,
     config.maxWidth ?? availableColumns,
     MAX_FRAMEBUFFER_WIDTH,
   );
-  const rows = Math.min(
+  const maxRows = Math.min(
     availableTerminalRows,
     config.maxRows ?? availableTerminalRows,
     MAX_FRAMEBUFFER_ROWS,
   );
+
+  let columns = maxColumns;
+  let rows = Math.max(1, Math.round((columns * VIDEO_ASPECT_HEIGHT) / (VIDEO_ASPECT_WIDTH * 2)));
+  if (rows > maxRows) {
+    rows = maxRows;
+    columns = Math.max(1, Math.floor((rows * VIDEO_ASPECT_WIDTH * 2) / VIDEO_ASPECT_HEIGHT));
+  }
   return { columns, rows, pixelHeight: rows * 2 };
+}
+
+function centerLines(lines: string[], width: number, contentWidth: number): string[] {
+  const targetWidth = Math.max(contentWidth, Math.floor(width));
+  const left = Math.floor((targetWidth - contentWidth) / 2);
+  const right = targetWidth - contentWidth - left;
+  const leftPadding = " ".repeat(left);
+  const rightPadding = " ".repeat(right);
+  return lines.map((line) => leftPadding + line + rightPadding);
 }

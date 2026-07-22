@@ -77,4 +77,4 @@ Node 直接 FFI 理论上可行，但不作为最终路径：render update callb
 | `rgb0` 80×40 framebuffer 稳定输出 | 通过 |
 | 同实例系统音频播放 | 通过，CoreAudio 44.1 kHz stereo |
 | Node 直接调用是否优先 | 否，采用已验证的 Rust sidecar |
-| CPU 阈值低于 80% | 通过；sidecar 探针约 7%，240×70 全尺寸 Widget 的 Pi/Node + native 峰值和 31.6% |
+| CPU 阈值低于 80% | 通过；sidecar 探针约 7%，240×70 大面积压力测试的 Pi/Node + native 峰值和 31.6% |

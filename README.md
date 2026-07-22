@@ -20,9 +20,9 @@ video file -> libmpv -> CoreAudio
 
 - 只监听 `session_start` 的 `startup` 原因；挂载后立即返回，`reload/new/resume/fork` 不重播。
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
-- framebuffer 宽度等于 Widget 当前列数，高度等于 Widget 当前行数乘二。
-- 默认使用终端全宽和输入区上方全部可用高度；终端 resize 或 editor 折行/增行时更新 framebuffer，帧率为 15 FPS。
-- 显式启用 mpv `keepaspect=yes`，由 mpv 在完整 surface 内按视频宽高比缩放并添加必要黑边。
+- framebuffer 在 Widget 可用区域内按当前视频的 16:9 比例做最大内接，高度等于 Widget 行数乘二。
+- 终端 resize 或 editor 折行/增行时重新 autofit 并水平居中；帧率为 15 FPS。
+- 显式启用 mpv `keepaspect=yes` 作为保护，正常 autofit surface 不再产生整像素黑边。
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
 - Widget 使用 `placement: "aboveEditor"`，始终位于输入框上方且不抢焦点：普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过；EOF 后自动消失。
@@ -106,12 +106,12 @@ pi install /Users/liuqingyuan/work/pi-video-intro
 | `enabled` | boolean | `true` |
 | `videoPath` | 可读文件路径 | 当前五条悟视频路径 |
 | `fps` | 1–60 | `15` |
-| `maxWidth` | `null` 或 20–1024 列；可选宽度上限 | `null`（终端全宽） |
-| `maxRows` | `null` 或 1–512 行；可选高度上限 | `null`（输入区上方全部可用高度） |
+| `maxWidth` | `null` 或 20–1024 列；可选宽度上限 | `null`（终端可用宽度） |
+| `maxRows` | `null` 或 1–512 行；可选高度上限 | `null`（输入区上方可用高度） |
 | `volume` | 0–100 | `100` |
 | `nativeBinary` | 可执行文件路径或省略 | 自动查找 |
 
-早期配置中的 `minRows` 仍会被接受以便迁移，但全尺寸 Widget 不再使用该字段。
+早期配置中的 `minRows` 仍会被接受以便迁移，但响应式 Widget 不再使用该字段。
 
 环境覆盖：
 

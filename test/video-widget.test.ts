@@ -25,7 +25,7 @@ function blackFrame(): VideoFrame {
 }
 
 describe("VideoWidget", () => {
-  it("renders a stable capped 80 by 20 half-block surface once", () => {
+  it("fits a capped 16:9 surface and centers it in the Widget", () => {
     const start = vi.fn();
     const resize = vi.fn();
     const widget = new VideoWidget(
@@ -39,10 +39,10 @@ describe("VideoWidget", () => {
     const second = widget.render(120);
 
     expect(first).toHaveLength(20);
-    expect(first.every((line) => visibleWidth(line) === 80)).toBe(true);
+    expect(first.every((line) => visibleWidth(line) === 120)).toBe(true);
     expect(second).toHaveLength(20);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith(80, 40);
+    expect(start).toHaveBeenCalledWith(71, 40);
     expect(resize).not.toHaveBeenCalled();
   });
 
@@ -58,12 +58,12 @@ describe("VideoWidget", () => {
     );
 
     widget.render(120);
-    expect(start).toHaveBeenCalledWith(120, 66);
+    expect(start).toHaveBeenCalledWith(117, 66);
 
     availableRows = 43;
     widget.render(160);
     expect(resize).toHaveBeenCalledOnce();
-    expect(resize).toHaveBeenCalledWith(160, 86);
+    expect(resize).toHaveBeenCalledWith(152, 86);
   });
 
   it("clamps extreme terminals to the native framebuffer limit", () => {
@@ -77,7 +77,7 @@ describe("VideoWidget", () => {
 
     widget.render(2000);
 
-    expect(start).toHaveBeenCalledWith(1024, 1024);
+    expect(start).toHaveBeenCalledWith(1024, 576);
   });
 
   it("ignores character keys and closes on Escape", () => {
