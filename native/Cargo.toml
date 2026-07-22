@@ -1,0 +1,18 @@
+[package]
+name = "pi-video-intro-native"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+license = "MIT"
+
+[lib]
+name = "pi_video_intro_native"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pi-video-intro-native"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+strip = true

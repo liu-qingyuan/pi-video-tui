@@ -1,0 +1,47 @@
+{
+  "name": "pi-video-intro",
+  "version": "0.1.0",
+  "description": "Play a libmpv-backed video with audio inside a Pi TUI overlay at startup.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "libmpv",
+    "terminal-video"
+  ],
+  "files": [
+    "src",
+    "native",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "build:native": "cargo build --manifest-path native/Cargo.toml --release",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:native": "cargo test --manifest-path native/Cargo.toml",
+    "verify": "npm run check && npm test && npm run test:native",
+    "probe": "node scripts/probe-sidecar.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^0.81.1",
+    "@earendil-works/pi-tui": "^0.81.1",
+    "@types/node": "^24.12.4",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.9"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
