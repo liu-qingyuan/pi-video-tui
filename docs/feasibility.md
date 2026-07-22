@@ -1,6 +1,6 @@
 # Phase 1 feasibility report
 
-验证日期：2026-07-22。目标环境：Apple Silicon macOS、Homebrew、Ghostty、Pi Coding Agent 0.81.1。
+验证日期：2026-07-22。目标环境：macOS 26.5、arm64 Apple M5 Pro、Homebrew、Ghostty、Pi Coding Agent 0.81.1。
 
 ## 结论
 

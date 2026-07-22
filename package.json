@@ -12,8 +12,13 @@
   ],
   "files": [
     "src",
-    "native",
-    "scripts",
+    "native/Cargo.toml",
+    "native/Cargo.lock",
+    "native/build.rs",
+    "native/src",
+    "native/bin",
+    "scripts/probe-sidecar.mjs",
+    "docs",
     "README.md",
     "LICENSE"
   ],
