@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 8 files, 17 tests passed
+TypeScript: 8 files, 19 tests passed
 Rust: 5 tests passed (protocol, aligned renderer, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -27,7 +27,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - slow-pipe latest-frame replacement；
 - stdin `EPIPE` handling and exact first Widget size；
 - Escape/Ctrl+C-only dismissal and character-key passthrough；
-- `aboveEditor` Widget placement, multiline editor sizing, immediate handler completion, keyed cleanup, and shutdown/config-load race。
+- `aboveEditor` Widget placement, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race。
 
 ## Native media probe
 
@@ -76,7 +76,9 @@ remaining pi-video-intro-native processes: 0
 
 位置与 resize 另用固定尺寸 pseudo-terminal 验证：120×40 时视频为 117×33，居中在第 2–118 列、editor 输入占第 37 行；窗口改为 160×50 后，视频自动变为 152×43，居中在第 5–156 列、editor 输入占第 47 行。两次视频末行都严格位于 editor 上方。在 120×40 中把 editor 从 1 行扩展到 10 行时，视频从 33 行自动缩到 24 行，`line-1` 到 `line-10` 均可见。
 
-对 `117×66`、`152×86`、`85×48`、`160×90` 四组 framebuffer 各检查 30 帧，四组均没有整像素黑边。
+对 `117×66`、`152×86`、`85×48`、`160×90` 四组 framebuffer 各检查 30 帧，四组均没有整像素黑边。另检查完整源视频的 468 帧及 8 个 libmpv 时间分段共 480 帧，均没有孤立黑横线，确认故障发生在 framebuffer 之后。
+
+Ghostty 1.3.1 的 DEC 2026 incremental-update 压力循环并行播放 8 个时间分段，每段抓取 70 个彩色 TUI 快照。修复前检测到 6 条内部黑横线；视频期间移除 sync 标记及视频行前冗余 `CSI 2K` 后为 0。该行为与 Ghostty 已知的 [DEC 2026 incremental rendering corruption](https://github.com/ghostty-org/ghostty/discussions/11002) 一致。
 
 这些序列来自 Pi renderer 的最终输出。sidecar stdout 被 Node pipe 捕获并只含 PIV1 binary frames，因此该证据区分了“Pi Widget 合成”与“mpv 直接接管终端”。
 

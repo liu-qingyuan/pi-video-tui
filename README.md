@@ -26,6 +26,7 @@ video file -> libmpv -> CoreAudio
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
 - Widget 使用 `placement: "aboveEditor"`，始终位于输入框上方且不抢焦点：普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过；EOF 后自动消失。
+- Ghostty 播放期间禁用 DEC 2026 incremental sync，并省略全宽视频行前多余的 `CSI 2K`，规避 Ghostty 1.3.1 的横线/渐进式显示损坏；结束后恢复原 terminal writer。
 - shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
 - render thread 只调用 `mpv_render_*`；普通事件与 property 查询在专用 event thread。
 - sidecar stdout 只承载 PIV1 二进制消息；独立 output thread 只保留一个 latest-frame slot，从不写终端 ANSI。

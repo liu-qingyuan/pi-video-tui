@@ -222,4 +222,5 @@ libmpv Software Render API 不创建 OS 窗口，因此 Pi Widget 在 editor 上
 6. libmpv 显式使用 `keepaspect=yes` 作为保护，正常 autofit surface 不产生整像素黑边。
 7. 只有 `session_start.reason === "startup"` 才自动播放；挂载后 handler 立即返回，`reload/new/resume/fork` 不重复播放。
 8. Widget 使用 `placement: "aboveEditor"`；普通输入留给 Pi，只有 Escape/Ctrl+C 被 listener 消费。
-9. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。
+9. Ghostty 播放期间移除 DEC 2026 sync 标记和全宽视频行前的冗余 `CSI 2K`，结束后恢复原 writer。
+10. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。

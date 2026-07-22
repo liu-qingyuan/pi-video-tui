@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth, type Terminal } from "@earendil-works/pi-tui";
 import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
 import { loadIntroConfig, type IntroConfig } from "./config.ts";
@@ -10,6 +10,8 @@ import { VideoWidget } from "./video-widget.ts";
 const VIDEO_WIDGET_KEY = "pi-video-intro";
 const FIXED_LAYOUT_ROWS = 6;
 const MAX_EDITOR_PADDING_COLUMNS = 6;
+const SYNCHRONIZED_OUTPUT_MARKERS = /\x1b\[\?2026[hl]/g;
+const VIDEO_LINE_ERASE = /\x1b\[2K(?=[^\r\n]*\x1b\[38;2;[^\r\n]*▀)/g;
 
 interface ActivePlayback {
   close(): Promise<void>;
@@ -54,6 +56,7 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
           let client: NativeClient;
           let widget: VideoWidget;
           let unsubscribeTerminalInput: () => void = () => {};
+          let restoreTerminalOutput: () => void = () => {};
           let cleanupPromise: Promise<void> | undefined;
           let playback: ActivePlayback;
 
@@ -65,11 +68,15 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
                 unsubscribeTerminalInput();
               } finally {
                 try {
-                  ctx.ui.setWidget(VIDEO_WIDGET_KEY, undefined);
+                  restoreTerminalOutput();
                 } finally {
-                  widget.dispose();
-                  client.stop();
-                  await client.dispose();
+                  try {
+                    ctx.ui.setWidget(VIDEO_WIDGET_KEY, undefined);
+                  } finally {
+                    widget.dispose();
+                    client.stop();
+                    await client.dispose();
+                  }
                 }
               }
             })()
@@ -105,6 +112,7 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
           widget = new VideoWidget(client, config, () => void close(), availableRows);
           playback = { close };
           activePlayback = playback;
+          restoreTerminalOutput = installGhosttyOutputWorkaround(tui.terminal);
           unsubscribeTerminalInput = ctx.ui.onTerminalInput((data) => {
             if (!shouldDismissVideo(data)) return;
             void close();
@@ -132,6 +140,26 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
 
 export function shouldAutoplay(reason: string, mode: string, enabled: boolean): boolean {
   return enabled && reason === "startup" && mode === "tui";
+}
+
+export function installGhosttyOutputWorkaround(
+  terminal: Terminal,
+  termProgram: string | undefined = process.env.TERM_PROGRAM,
+): () => void {
+  if (termProgram?.toLowerCase() !== "ghostty") return () => {};
+
+  // Ghostty 1.3.1 corrupts synchronized incremental SGR updates. Video rows
+  // already overwrite the full terminal width, so their line erase is redundant.
+  const originalWrite = terminal.write;
+  const patchedWrite = (data: string) => {
+    const withoutSync = data.replace(SYNCHRONIZED_OUTPUT_MARKERS, "");
+    originalWrite.call(terminal, withoutSync.replace(VIDEO_LINE_ERASE, ""));
+  };
+  terminal.write = patchedWrite;
+
+  return () => {
+    if (terminal.write === patchedWrite) terminal.write = originalWrite;
+  };
 }
 
 export function computeAvailableVideoRows(
