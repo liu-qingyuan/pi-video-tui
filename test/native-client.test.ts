@@ -52,17 +52,38 @@ describe("NativeClient", () => {
 
     client.start(80, 40);
     process.stdout.write(Buffer.concat([frameMessage(1, 20), frameMessage(2, 40)]));
-    client.resize(72, 36);
-    client.resize(72, 36);
 
     expect(client.latestFrame()?.sequence).toBe(2);
     expect(client.latestFrame()?.pixels[0]).toBe(40);
     expect(onFrame).toHaveBeenCalledTimes(1);
+
+    expect(() => client.resize(72, 1)).toThrow("height must be at least 2");
+    client.resize(72, 36);
+    client.resize(72, 36);
+
+    expect(client.latestFrame()?.sequence).toBe(2);
     expect(stdin).toBe("resize 72 36\n");
 
     process.exitCode = 0;
     process.emit("close", 0, null);
     await client.dispose();
+  });
+
+  it("rejects a render box that cannot hold a half-block row", () => {
+    const spawnSidecar = vi.fn();
+    const client = new NativeClient(
+      {
+        binaryPath: "/fake/sidecar",
+        videoPath: "/fake/video.mp4",
+        fps: 15,
+        volume: 100,
+      },
+      {},
+      spawnSidecar,
+    );
+
+    expect(() => client.start(80, 1)).toThrow("height must be at least 2");
+    expect(spawnSidecar).not.toHaveBeenCalled();
   });
 
   it("reports an unexpected stdin EPIPE without an unhandled stream error", async () => {

@@ -14,18 +14,18 @@ const config: IntroConfig = {
   nativeBinary: undefined,
 };
 
-function blackFrame(): VideoFrame {
+function blackFrame(width = 80, height = 40): VideoFrame {
   return {
-    width: 80,
-    height: 40,
-    stride: 320,
+    width,
+    height,
+    stride: width * 4,
     sequence: 1,
-    pixels: Buffer.alloc(80 * 40 * 4),
+    pixels: Buffer.alloc(width * height * 4),
   };
 }
 
 describe("VideoWidget", () => {
-  it("fits a capped 16:9 surface and centers it in the Widget", () => {
+  it("passes the capped render box to the source and centers its frame", () => {
     const start = vi.fn();
     const resize = vi.fn();
     const widget = new VideoWidget(
@@ -42,7 +42,7 @@ describe("VideoWidget", () => {
     expect(first.every((line) => visibleWidth(line) === 120)).toBe(true);
     expect(second).toHaveLength(20);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith(71, 40);
+    expect(start).toHaveBeenCalledWith(80, 40);
     expect(resize).not.toHaveBeenCalled();
   });
 
@@ -57,13 +57,13 @@ describe("VideoWidget", () => {
       () => availableRows,
     );
 
-    widget.render(120);
-    expect(start).toHaveBeenCalledWith(117, 66);
+    expect(widget.render(120)).toEqual([]);
+    expect(start).toHaveBeenCalledWith(120, 66);
 
     availableRows = 43;
     widget.render(160);
     expect(resize).toHaveBeenCalledOnce();
-    expect(resize).toHaveBeenCalledWith(152, 86);
+    expect(resize).toHaveBeenCalledWith(160, 86);
   });
 
   it("clamps extreme terminals to the native framebuffer limit", () => {
@@ -77,7 +77,26 @@ describe("VideoWidget", () => {
 
     widget.render(2000);
 
-    expect(start).toHaveBeenCalledWith(1024, 576);
+    expect(start).toHaveBeenCalledWith(1024, 1024);
+  });
+
+  it("renders arbitrary frame aspects without exceeding the current box", () => {
+    const portrait = blackFrame(48, 86);
+    let frame: VideoFrame | undefined = portrait;
+    const widget = new VideoWidget(
+      { latestFrame: () => frame, start: vi.fn(), resize: vi.fn(), stop: vi.fn() },
+      { ...config, maxWidth: null, maxRows: null },
+      vi.fn(),
+      () => 43,
+    );
+
+    const portraitLines = widget.render(160);
+    expect(portraitLines).toHaveLength(43);
+    expect(portraitLines.every((line) => visibleWidth(line) === 160)).toBe(true);
+
+    frame = blackFrame(160, 86);
+    const staleLines = widget.render(120);
+    expect(staleLines).toEqual([]);
   });
 
   it("ignores character keys and closes on Escape", () => {

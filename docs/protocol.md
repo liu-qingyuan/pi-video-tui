@@ -11,9 +11,9 @@ sidecar 的 stdout 只发送 PIV1 binary messages，stderr 只发送诊断日志
 | 0 | 4 | ASCII | magic `PIV1` |
 | 4 | 1 | u8 | message kind |
 | 5 | 1 | u8 | flags，当前为 0 |
-| 6 | 2 | u16 LE | framebuffer width |
-| 8 | 2 | u16 LE | framebuffer height |
-| 10 | 2 | u16 LE | framebuffer stride |
+| 6 | 2 | u16 LE | READY/FRAME surface width；其他 kind 为 0 |
+| 8 | 2 | u16 LE | READY/FRAME surface height；其他 kind 为 0 |
+| 10 | 2 | u16 LE | FRAME stride；其他 kind 为 0 |
 | 12 | 4 | u32 LE | payload length |
 | 16 | 4 | u32 LE | frame sequence |
 
@@ -21,7 +21,7 @@ message kinds：
 
 | Value | Name | Payload |
 | ---: | --- | --- |
-| 1 | READY | empty；header 带初始 width/height |
+| 1 | READY | empty；第一帧成功渲染后入队，header 带该 fitted surface 的 width/height |
 | 2 | FRAME | `stride × height` bytes 的 `rgb0` surface |
 | 3 | END | UTF-8 reason |
 | 4 | ERROR | UTF-8 error message |
@@ -42,11 +42,15 @@ resize <width> <height>
 stop
 ```
 
-首次尺寸来自 Pi `Component.render(width)` 的真实 Widget 宽度以及当前终端可用行数。终端 resize 或标准 editor 的可见折行数变化后，`VideoWidget` 在可用区域内重新计算 16:9 autofit surface；重复尺寸在 `VideoWidget`、NativeClient 和 Rust loop 三处均会被去重。`stop` 使播放循环结束；`MpvPlayer` 依次停止 event thread、释放 render context、销毁 mpv handle，output thread 随后刷出 END 并退出。
+`width`/`height` 表示最大 render box，不是指定 framebuffer；width 至少为 1 pixel，height 至少为 2 pixels，以容纳一行 half-block。首次 box 来自 Pi `Component.render(width)` 的真实 Widget 宽度和 editor 上方可用行数；终端 resize 或 editor 可见折行数变化后发送新 box。native Module 从稳定的 libmpv `video-out-params/dw/dh` 取得 post-filter display size，在 box 内选择偶数高度的最大 surface；READY 和 FRAME header 返回实际 geometry。重复 box 和不改变实际 surface 的 resize 都会去重。
+
+libmpv 初始保持 paused。event thread 在同一个 handle 上把可观察到的 container-level 90° rotation metadata 实体化为 filter，并在 rotation `COMMAND_REPLY` 成功前丢弃所有 `VIDEO_RECONFIG` geometry；reply 是 180° 等尺寸不变旋转的完成 barrier，90°/270° 还会继续校验 swapped geometry。authoritative media geometry 建立前，render loop 不消费已排队的 render update。native surface 就绪后，先使用 libmpv 明确标注 render-thread-safe 的 `mpv_command_async` 请求 unpause，再用 `MPV_RENDER_PARAM_NEXT_FRAME_INFO` 分类下一帧：第一个 `PRESENT` 发布一次；READY 之后的 `REDRAW`/`REPEAT` 只做 `SKIP_RENDERING`，不进入 frame-rate gate 或 PIV1。load、rotation 和 unpause 的延迟错误通过 `COMMAND_REPLY` 转成 ERROR；property 与 `mpv_wait_event` 仍只在 event thread。
+
+NativeClient 在 resize 时保留缓存帧；Widget 只复用仍位于当前 box 内的 frame，超出时返回 0 行等待新帧。`stop` 使播放循环结束；`MpvPlayer` 依次停止 event thread、释放 render context、销毁 mpv handle，output thread 随后刷出 END 并退出。
 
 ## Limits
 
 - TypeScript parser 最大 payload：8 MiB。
 - native surface 最大单边：1024 pixels。
-- extension 默认在终端宽度和 editor 上方可用高度内做 16:9 最大内接；可选 cap 最大为 1024 columns、512 rows（即 1024 pixels 高）。
+- extension 的 render box 可选 cap 最大为 1024 columns、512 rows（即 1024 pixels 高）；实际 surface 由源 display aspect 最大内接。
 - 未知 kind、错误 magic、错误 stride 或 geometry mismatch 均为 protocol error，播放立即停止。

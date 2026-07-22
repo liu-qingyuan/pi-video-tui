@@ -89,8 +89,10 @@ pub fn parse_control_command(line: &str) -> Result<ControlCommand, String> {
             let height = height
                 .parse::<u16>()
                 .map_err(|_| "resize height must be an unsigned integer".to_owned())?;
-            if width == 0 || height == 0 {
-                return Err("resize dimensions must be positive".to_owned());
+            if width == 0 || height < 2 {
+                return Err(
+                    "resize width must be positive and height must be at least 2".to_owned(),
+                );
             }
             Ok(ControlCommand::Resize { width, height })
         }

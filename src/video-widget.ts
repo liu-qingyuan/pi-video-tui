@@ -1,24 +1,21 @@
 import type { Component } from "@earendil-works/pi-tui";
 import type { IntroConfig } from "./config.ts";
 import type { VideoFrame } from "./frame-buffer.ts";
-import { renderBlankFrame, renderHalfBlock } from "./half-block-renderer.ts";
+import { renderHalfBlock } from "./half-block-renderer.ts";
 import { shouldDismissVideo } from "./input-controller.ts";
 
 const MAX_FRAMEBUFFER_WIDTH = 1024;
 const MAX_FRAMEBUFFER_ROWS = 512;
-const VIDEO_ASPECT_WIDTH = 16;
-const VIDEO_ASPECT_HEIGHT = 9;
 
 export interface VideoFrameSource {
   latestFrame(): VideoFrame | undefined;
-  start(width: number, height: number): void;
-  resize(width: number, height: number): void;
+  start(maxWidth: number, maxHeight: number): void;
+  resize(maxWidth: number, maxHeight: number): void;
   stop(): void;
 }
 
-export interface VideoLayout {
+export interface VideoRenderBox {
   columns: number;
-  rows: number;
   pixelHeight: number;
 }
 
@@ -27,7 +24,7 @@ export class VideoWidget implements Component {
   private readonly config: IntroConfig;
   private readonly onClose: () => void;
   private readonly availableRows: (width: number) => number;
-  private lastRequestedSize: string | undefined;
+  private lastRequestedBox: string | undefined;
   private closed = false;
 
   constructor(
@@ -45,21 +42,27 @@ export class VideoWidget implements Component {
   render(width: number): string[] {
     if (this.closed) return [];
 
-    const layout = computeVideoLayout(width, this.config, this.availableRows(width));
-    const sizeKey = `${layout.columns}x${layout.pixelHeight}`;
-    if (this.lastRequestedSize === undefined) {
-      this.lastRequestedSize = sizeKey;
-      this.source.start(layout.columns, layout.pixelHeight);
-    } else if (sizeKey !== this.lastRequestedSize) {
-      this.lastRequestedSize = sizeKey;
-      this.source.resize(layout.columns, layout.pixelHeight);
+    const box = computeVideoRenderBox(width, this.config, this.availableRows(width));
+    const boxKey = `${box.columns}x${box.pixelHeight}`;
+    if (this.lastRequestedBox === undefined) {
+      this.lastRequestedBox = boxKey;
+      this.source.start(box.columns, box.pixelHeight);
+    } else if (boxKey !== this.lastRequestedBox) {
+      this.lastRequestedBox = boxKey;
+      this.source.resize(box.columns, box.pixelHeight);
     }
 
     const frame = this.source.latestFrame();
-    const lines = frame
-      ? renderHalfBlock(frame, layout.columns, layout.rows)
-      : renderBlankFrame(layout.columns, layout.rows);
-    return centerLines(lines, width, layout.columns);
+    if (frame && frame.width <= box.columns && frame.height <= box.pixelHeight) {
+      const rows = Math.max(1, Math.ceil(frame.height / 2));
+      return centerLines(
+        renderHalfBlock(frame, frame.width, rows),
+        width,
+        frame.width,
+      );
+    }
+
+    return [];
   }
 
   handleInput(data: string): void {
@@ -77,11 +80,11 @@ export class VideoWidget implements Component {
   }
 }
 
-export function computeVideoLayout(
+export function computeVideoRenderBox(
   width: number,
   config: IntroConfig,
   availableRows: number,
-): VideoLayout {
+): VideoRenderBox {
   const availableColumns = Math.max(1, Math.floor(width));
   const availableTerminalRows = Math.max(1, Math.floor(availableRows));
   const maxColumns = Math.min(
@@ -95,13 +98,7 @@ export function computeVideoLayout(
     MAX_FRAMEBUFFER_ROWS,
   );
 
-  let columns = maxColumns;
-  let rows = Math.max(1, Math.round((columns * VIDEO_ASPECT_HEIGHT) / (VIDEO_ASPECT_WIDTH * 2)));
-  if (rows > maxRows) {
-    rows = maxRows;
-    columns = Math.max(1, Math.floor((rows * VIDEO_ASPECT_WIDTH * 2) / VIDEO_ASPECT_HEIGHT));
-  }
-  return { columns, rows, pixelHeight: rows * 2 };
+  return { columns: maxColumns, pixelHeight: maxRows * 2 };
 }
 
 function centerLines(lines: string[], width: number, contentWidth: number): string[] {

@@ -10,6 +10,15 @@ const video = process.argv.slice(2).find((argument) => !argument.startsWith("--"
   ?? "/Users/liuqingyuan/Downloads/五条悟视频.mp4";
 const noAudio = process.argv.includes("--no-audio");
 const expectedFrames = 30;
+const expectedEofFramesArgument = process.argv.find((argument) =>
+  argument.startsWith("--expect-eof-frames="),
+);
+const expectedEofFrames = expectedEofFramesArgument
+  ? Number(expectedEofFramesArgument.slice("--expect-eof-frames=".length))
+  : undefined;
+if (expectedEofFrames !== undefined && (!Number.isInteger(expectedEofFrames) || expectedEofFrames < 1)) {
+  throw new Error("--expect-eof-frames must be a positive integer");
+}
 
 await access(binary).catch(() => {
   throw new Error(`Native sidecar not found at ${binary}; run npm run build:native first`);
@@ -23,6 +32,7 @@ const args = [
   "--width", "80",
   "--height", "40",
   "--fps", "15",
+  "--volume", "0",
   "--max-frames", String(expectedFrames),
 ];
 if (noAudio) args.push("--no-audio");
@@ -31,6 +41,8 @@ const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
 let pending = Buffer.alloc(0);
 let stderr = "";
 let ready = false;
+let frameWidth = 0;
+let frameHeight = 0;
 let frames = 0;
 let minChannel = 255;
 let maxChannel = 0;
@@ -55,15 +67,23 @@ const [code, signal] = await new Promise((resolveClose, reject) => {
 if (pending.length !== 0) throw new Error(`Probe ended with ${pending.length} unparsed bytes`);
 if (code !== 0) throw new Error(`Sidecar failed with code ${code}, signal ${signal ?? "none"}:\n${stderr}`);
 if (!ready) throw new Error("Sidecar never sent READY");
-if (frames !== expectedFrames) throw new Error(`Expected ${expectedFrames} frames, received ${frames}`);
-if (endReason !== "probe-complete") throw new Error(`Unexpected end reason: ${endReason}`);
+if (frames === 0) throw new Error("Sidecar did not emit a frame");
+if (endReason === "probe-complete" && frames !== expectedFrames) {
+  throw new Error(`Expected ${expectedFrames} frames, received ${frames}`);
+}
+if (endReason === "eof" && expectedEofFrames !== undefined && frames !== expectedEofFrames) {
+  throw new Error(`Expected ${expectedEofFrames} EOF frames, received ${frames}`);
+}
+if (endReason !== "probe-complete" && endReason !== "eof") {
+  throw new Error(`Unexpected end reason: ${endReason}`);
+}
 if (maxChannel === 0 || nonBlackChannels === 0) throw new Error("All decoded frames were black");
 
 console.log(JSON.stringify({
   video,
   audioEnabled: !noAudio,
   frames,
-  dimensions: "80x40",
+  dimensions: `${frameWidth}x${frameHeight}`,
   minChannel,
   maxChannel,
   nonBlackChannels,
@@ -84,9 +104,14 @@ function parseMessages() {
 
     const payload = pending.subarray(20, 20 + payloadLength);
     if (kind === 1) {
-      ready = width === 80 && height === 40;
+      if (width < 1 || width > 80 || height < 2 || height > 40 || height % 2 !== 0) {
+        throw new Error(`READY geometry ${width}x${height} does not fit the 80x40 render box`);
+      }
+      ready = true;
     } else if (kind === 2) {
       validateFrame(width, height, stride, payload);
+      frameWidth = width;
+      frameHeight = height;
       frames += 1;
       inspectPixels(width, height, stride, payload);
     } else if (kind === 3) {
@@ -103,7 +128,10 @@ function parseMessages() {
 }
 
 function validateFrame(width, height, stride, payload) {
-  if (width !== 80 || height !== 40) throw new Error(`Unexpected frame geometry ${width}x${height}`);
+  if (!ready) throw new Error("Sidecar sent FRAME before READY");
+  if (width < 1 || width > 80 || height < 2 || height > 40 || height % 2 !== 0) {
+    throw new Error(`Frame geometry ${width}x${height} does not fit the 80x40 render box`);
+  }
   if (stride < width * 4 || stride % 64 !== 0) throw new Error(`Invalid aligned stride ${stride}`);
   if (payload.length !== stride * height) throw new Error("Frame payload length mismatch");
 }

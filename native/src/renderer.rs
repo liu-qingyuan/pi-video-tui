@@ -77,6 +77,57 @@ impl FrameRateGate {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SurfaceSize {
+    width: u16,
+    height: u16,
+}
+
+impl SurfaceSize {
+    pub fn fit(
+        max_width: u16,
+        max_height: u16,
+        display_width: u32,
+        display_height: u32,
+    ) -> Result<Self, SurfaceError> {
+        if !valid_surface_dimensions(max_width, max_height)
+            || max_height < 2
+            || display_width == 0
+            || display_height == 0
+        {
+            return Err(SurfaceError::InvalidDimensions);
+        }
+
+        let max_width = u64::from(max_width);
+        let max_height = u64::from(max_height);
+        let display_width = u64::from(display_width);
+        let display_height = u64::from(display_height);
+
+        let width_limited = max_width * display_height <= max_height * display_width;
+        let mut height = if width_limited {
+            max_width * display_height / display_width
+        } else {
+            max_height
+        };
+        height = height.clamp(2, max_height);
+        height -= height % 2;
+
+        let width = (height * display_width / display_height).clamp(1, max_width);
+        Ok(Self {
+            width: width as u16,
+            height: height as u16,
+        })
+    }
+
+    pub fn width(self) -> u16 {
+        self.width
+    }
+
+    pub fn height(self) -> u16 {
+        self.height
+    }
+}
+
 pub struct Rgb0Surface {
     pointer: NonNull<u8>,
     layout: Layout,
@@ -89,11 +140,7 @@ impl Rgb0Surface {
     pub fn new(width: u16, height: u16) -> Result<Self, SurfaceError> {
         let width_usize = usize::from(width);
         let height_usize = usize::from(height);
-        if width_usize == 0
-            || height_usize == 0
-            || width_usize > MAX_DIMENSION
-            || height_usize > MAX_DIMENSION
-        {
+        if !valid_surface_dimensions(width, height) {
             return Err(SurfaceError::InvalidDimensions);
         }
 
@@ -143,4 +190,10 @@ impl Drop for Rgb0Surface {
     fn drop(&mut self) {
         unsafe { dealloc(self.pointer.as_ptr(), self.layout) };
     }
+}
+
+fn valid_surface_dimensions(width: u16, height: u16) -> bool {
+    let width = usize::from(width);
+    let height = usize::from(height);
+    width > 0 && height > 0 && width <= MAX_DIMENSION && height <= MAX_DIMENSION
 }

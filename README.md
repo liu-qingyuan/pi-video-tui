@@ -20,7 +20,7 @@ video file -> libmpv -> CoreAudio
 
 - 只监听 `session_start` 的 `startup` 原因；挂载后立即返回，`reload/new/resume/fork` 不重播。
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
-- framebuffer 在 Widget 可用区域内按当前视频的 16:9 比例做最大内接，高度等于 Widget 行数乘二。
+- Widget 只提供可用 render box；native Module 使用 libmpv 的 post-filter display size，在 box 内按源视频比例做最大内接。支持横屏、竖屏、方形、超宽屏、非方形像素和常见的 container rotation metadata。
 - 终端 resize 或 editor 折行/增行时重新 autofit 并水平居中；帧率为 15 FPS。
 - 显式启用 mpv `keepaspect=yes` 作为保护，正常 autofit surface 不再产生整像素黑边。
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
@@ -28,7 +28,7 @@ video file -> libmpv -> CoreAudio
 - Widget 使用 `placement: "aboveEditor"`，始终位于输入框上方且不抢焦点：普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过；EOF 后自动消失。
 - Ghostty 播放期间禁用 DEC 2026 incremental sync，并省略全宽视频行前多余的 `CSI 2K`，规避 Ghostty 1.3.1 的横线/渐进式显示损坏；结束后恢复原 terminal writer。
 - shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
-- render thread 只调用 `mpv_render_*`；普通事件与 property 查询在专用 event thread。
+- render loop 只调用 `mpv_render_*` 和 libmpv 明确标注 render-thread-safe 的 `mpv_command_async`；property 查询与 `mpv_wait_event` 在专用 event thread。
 - sidecar stdout 只承载 PIV1 二进制消息；独立 output thread 只保留一个 latest-frame slot，从不写终端 ANSI。
 
 ## 环境要求
@@ -124,7 +124,7 @@ export PI_VIDEO_INTRO_DISABLED=1
 
 ## 可行性探针
 
-探针默认播放约 30 个输出帧并启用声音：
+探针默认播放约 30 个输出帧并启用音频输出链（测试音量为 0）：
 
 ```bash
 npm run probe -- "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
@@ -136,7 +136,7 @@ npm run probe -- "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
 npm run probe -- --no-audio "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
 ```
 
-探针验证 PIV1 framing、帧数量、80×40 几何、64 字节 stride 对齐、非黑像素和正常结束。详细本机结果见 [`docs/feasibility.md`](docs/feasibility.md)。
+探针验证 PIV1 framing、帧数量、80×40 render box 内的自适应几何、64 字节 stride 对齐、非黑像素和正常结束。详细本机结果见 [`docs/verification.md`](docs/verification.md)。
 
 ## 开发验证
 
@@ -165,7 +165,7 @@ src/
 native/
   src/main.rs              player loop and frame throttling
   src/mpv.rs               libmpv FFI and resource ownership
-  src/renderer.rs          aligned rgb0 surface
+  src/renderer.rs          aligned rgb0 surface and native autofit
   src/protocol.rs          PIV1 output and control commands
 docs/
   architecture.md          implementation gate diagrams
@@ -176,7 +176,8 @@ docs/
 
 ## 设计资料
 
-- [`docs/architecture.md`](docs/architecture.md)：当前/目标架构、时序、状态和类图。
+- [`docs/architecture.md`](docs/architecture.md)：初始实现的架构 gate 与固定设计决策。
+- [`docs/arbitrary-aspect-design.md`](docs/arbitrary-aspect-design.md)：任意显示比例改造的 8 张当前/目标设计图。
 - [`docs/protocol.md`](docs/protocol.md)：PIV1 binary framing 与 stdin control protocol。
 - [`docs/feasibility.md`](docs/feasibility.md)：Homebrew libmpv、framebuffer、音频和 CPU 验证。
 
@@ -185,5 +186,7 @@ docs/
 - 当前只在 Apple Silicon macOS + Homebrew libmpv 上实测。
 - npm tarball 包含 native 源码并在 `postinstall` 调用 Cargo，不包含本机 Cargo `target/`；因此源码包安装仍要求 Rust、libmpv 和 pkg-config。发布免工具链的跨平台 npm 包前应增加按平台预编译 binary。
 - Software Render API 是 CPU renderer，配置大尺寸或高 FPS 会显著增加 TUI 与 ANSI 成本。
+- 自动旋转覆盖常见的 container-level 0/90/180/270° metadata；其他旋转角度会明确报错。
+- mpv 0.41 的 Software Render backend 对 frame-only H.264 display-orientation SEI 存在上游缺陷：rotation 可能在 event thread 读取前被消费。当前不启动 ffprobe 或第二个媒体解析实例，因此这类少见素材按编码像素方向显示；container display matrix 不受影响。mpv 后续已有对应的 [Software Render 修复](https://github.com/mpv-player/mpv/commit/7a94ec5719f3c09a6056cc6e5297a29c8ba2efdf)。
 
 MIT

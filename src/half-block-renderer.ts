@@ -34,11 +34,6 @@ export function renderHalfBlock(frame: VideoFrame, targetCols: number, targetRow
   return lines;
 }
 
-export function renderBlankFrame(targetCols: number, targetRows: number): string[] {
-  const line = " ".repeat(Math.max(1, targetCols));
-  return Array.from({ length: Math.max(1, targetRows) }, () => line);
-}
-
 function sampleCoordinate(target: number, targetSize: number, sourceSize: number): number {
   return Math.min(sourceSize - 1, Math.floor((target * sourceSize) / targetSize));
 }

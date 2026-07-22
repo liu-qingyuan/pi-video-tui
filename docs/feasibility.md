@@ -20,6 +20,8 @@
 
 ## Software Render 验证
 
+以下数字记录最初的 exact-surface 可行性探针。当前自适应实现把 `80×40` 解释为 render box；16:9 素材实际输出 `71×40`。当前证据见 [`verification.md`](verification.md)。
+
 执行：
 
 ```bash
@@ -57,10 +59,12 @@ video=h264 1280x720; audio=aac 44100Hz stereo; ao=coreaudio; device=auto
 
 源视频为 30 FPS，TUI 目标为 15 FPS。`FILE_LOADED` 后 sidecar 读取 libmpv 的 `container-fps`，使用帧预算均匀抽样；30→15 时严格执行一次 emit、一次 skip。这个 gate 不读取 wall clock，也不是第二个媒体定时器。
 
-sidecar 不忽略 mpv 的帧推进要求：每次 `MPV_RENDER_UPDATE_FRAME` 都调用一次 `mpv_render_context_render()`。
+authoritative media geometry 建立前，sidecar 保留已排队的 render update，不提前消费首帧。geometry 建立后，每个带 `PRESENT` 的 `MPV_RENDER_UPDATE_FRAME` 都调用一次 `mpv_render_context_render()`：
 
-- gate emit：渲染到 `rgb0` surface 并发送最新帧。
-- gate skip：使用 `MPV_RENDER_PARAM_SKIP_RENDERING=1` 消费该帧。
+- 首个 `PRESENT`：渲染到 `rgb0` surface，并发送 READY 与首帧。
+- 后续 `New`：进入 frame-rate gate；emit 时发送最新帧，skip 时使用 `MPV_RENDER_PARAM_SKIP_RENDERING=1`。
+- `REDRAW`/`REPEAT`：直接 `SKIP_RENDERING`，不占媒体帧预算。
+- `NEXT_FRAME_INFO` 暂无 `PRESENT`：等待下一次 update，不调用 render。
 
 因此不会积压旧帧，且默认 `BLOCK_FOR_TARGET_TIME` 行为仍由 mpv 对齐音频时钟。45 个输出帧在 3.65 秒内完成，扣除初始化后约为目标 15 FPS。
 
@@ -74,7 +78,7 @@ Node 直接 FFI 理论上可行，但不作为最终路径：render update callb
 | --- | --- |
 | Homebrew mpv 包含 libmpv | 通过 |
 | Software Render API 可用 | 通过 |
-| `rgb0` 80×40 framebuffer 稳定输出 | 通过 |
+| `rgb0` framebuffer 在 80×40 box 内稳定输出 | 通过 |
 | 同实例系统音频播放 | 通过，CoreAudio 44.1 kHz stereo |
 | Node 直接调用是否优先 | 否，采用已验证的 Rust sidecar |
 | CPU 阈值低于 80% | 通过；sidecar 探针约 7%，240×70 大面积压力测试的 Pi/Node + native 峰值和 31.6% |

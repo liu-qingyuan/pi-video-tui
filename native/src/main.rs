@@ -1,6 +1,6 @@
-use pi_video_intro_native::mpv::{MpvPlayer, PlayerEvent};
+use pi_video_intro_native::mpv::{MpvPlayer, NextFrameKind, PlayerEvent};
 use pi_video_intro_native::protocol::{ControlCommand, LatestFrameWriter, parse_control_command};
-use pi_video_intro_native::renderer::{FrameRateGate, Rgb0Surface};
+use pi_video_intro_native::renderer::{FrameRateGate, Rgb0Surface, SurfaceError, SurfaceSize};
 use std::env;
 use std::error::Error;
 use std::io::{self, BufRead};
@@ -13,8 +13,8 @@ use std::time::Duration;
 #[derive(Debug)]
 struct Options {
     video_path: PathBuf,
-    width: u16,
-    height: u16,
+    max_width: u16,
+    max_height: u16,
     fps: u16,
     volume: u8,
     audio_enabled: bool,
@@ -64,9 +64,11 @@ fn main() -> ExitCode {
 }
 
 fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn Error>> {
-    let mut surface = Rgb0Surface::new(options.width, options.height)?;
     let mut player = MpvPlayer::new(&options.video_path, options.volume, options.audio_enabled)?;
-    writer.send_ready(surface.width(), surface.height())?;
+    let mut max_width = options.max_width;
+    let mut max_height = options.max_height;
+    let mut display_size: Option<(u32, u32)> = None;
+    let mut surface: Option<Rgb0Surface> = None;
 
     let controls = spawn_control_reader();
     let target_fps = f64::from(options.fps);
@@ -74,6 +76,8 @@ fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn E
     let mut sequence = 0_u32;
     let mut emitted_frames = 0_u32;
     let mut file_loaded = false;
+    let mut playback_started = false;
+    let mut ready_sent = false;
 
     loop {
         writer.check_error()?;
@@ -81,9 +85,26 @@ fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn E
             match command {
                 ControlCommand::Stop => return Ok("stopped".to_owned()),
                 ControlCommand::Resize { width, height } => {
-                    if width != surface.width() || height != surface.height() {
-                        surface = Rgb0Surface::new(width, height)?;
-                        writer.send_info(&format!("resized={width}x{height}"))?;
+                    if width == max_width && height == max_height {
+                        continue;
+                    }
+                    max_width = width;
+                    max_height = height;
+                    if let Some((display_width, display_height)) = display_size {
+                        let size = refit_surface(
+                            &mut surface,
+                            max_width,
+                            max_height,
+                            display_width,
+                            display_height,
+                        )?;
+                        if let Some(size) = size {
+                            writer.send_info(&format!(
+                                "resized={}x{}",
+                                size.width(),
+                                size.height()
+                            ))?;
+                        }
                     }
                 }
             }
@@ -93,12 +114,50 @@ fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn E
             match event {
                 PlayerEvent::FileLoaded {
                     source_fps,
+                    has_video,
                     diagnostics,
                 } => {
+                    if !has_video {
+                        return Err("media has no playable video track".into());
+                    }
                     file_loaded = true;
                     frame_rate_gate =
                         FrameRateGate::new(source_fps.unwrap_or(target_fps), target_fps)?;
                     eprintln!("libmpv file loaded: {diagnostics}");
+                    writer.send_info(&diagnostics)?;
+                }
+                PlayerEvent::VideoReconfigured {
+                    display_width,
+                    display_height,
+                    diagnostics,
+                } => {
+                    if !file_loaded {
+                        continue;
+                    }
+                    let (Some(display_width), Some(display_height)) =
+                        (display_width, display_height)
+                    else {
+                        continue;
+                    };
+                    display_size = Some((display_width, display_height));
+                    if let Some(size) = refit_surface(
+                        &mut surface,
+                        max_width,
+                        max_height,
+                        display_width,
+                        display_height,
+                    )? {
+                        writer.send_info(&format!(
+                            "reconfigured={}x{}",
+                            size.width(),
+                            size.height()
+                        ))?;
+                    }
+                    if !playback_started {
+                        player.start_playback()?;
+                        playback_started = true;
+                    }
+                    eprintln!("libmpv video configured: {diagnostics}");
                     writer.send_info(&diagnostics)?;
                 }
                 PlayerEvent::AudioReconfigured { diagnostics } => {
@@ -111,18 +170,47 @@ fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn E
                             format!("playback ended with {reason}: libmpv error {error}").into(),
                         );
                     }
+                    if emitted_frames == 0 {
+                        return Err(format!(
+                            "playback ended with {reason} before the first video frame"
+                        )
+                        .into());
+                    }
                     return Ok(reason.to_owned());
+                }
+                PlayerEvent::Failure { message } => return Err(message.into()),
+                PlayerEvent::Shutdown if emitted_frames == 0 => {
+                    return Err("libmpv shut down before the first video frame".into());
                 }
                 PlayerEvent::Shutdown => return Ok("shutdown".to_owned()),
             }
         }
 
+        if !file_loaded || surface.is_none() {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        }
         if !player.wait_for_frame_update(Duration::from_millis(5)) {
             continue;
         }
+        let frame_kind = player.next_frame_kind()?;
+        if frame_kind == NextFrameKind::Unavailable {
+            continue;
+        }
+        if ready_sent && frame_kind != NextFrameKind::New {
+            player.skip_frame()?;
+            continue;
+        }
 
-        if file_loaded && frame_rate_gate.should_emit() {
-            player.render_frame(&mut surface)?;
+        if file_loaded
+            && let Some(surface) = surface.as_mut()
+            && frame_rate_gate.should_emit()
+        {
+            player.render_frame(surface)?;
+            if !ready_sent {
+                writer.send_ready(surface.width(), surface.height())?;
+                ready_sent = true;
+            }
             sequence = sequence.wrapping_add(1);
             writer.send_frame(
                 surface.width(),
@@ -140,6 +228,25 @@ fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn E
             player.skip_frame()?;
         }
     }
+}
+
+fn refit_surface(
+    surface: &mut Option<Rgb0Surface>,
+    max_width: u16,
+    max_height: u16,
+    display_width: u32,
+    display_height: u32,
+) -> Result<Option<SurfaceSize>, SurfaceError> {
+    let size = SurfaceSize::fit(max_width, max_height, display_width, display_height)?;
+    let unchanged = surface.as_ref().is_some_and(|current| {
+        current.width() == size.width() && current.height() == size.height()
+    });
+    if unchanged {
+        return Ok(None);
+    }
+
+    *surface = Some(Rgb0Surface::new(size.width(), size.height())?);
+    Ok(Some(size))
 }
 
 fn spawn_control_reader() -> Receiver<ControlCommand> {
@@ -194,8 +301,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Options, String> {
             video_path.display()
         ));
     }
-    if width == 0 || height == 0 {
-        return Err("--width and --height must be positive".to_owned());
+    if width == 0 || height < 2 {
+        return Err("--width must be positive and --height must be at least 2".to_owned());
     }
     if !(1..=60).contains(&fps) {
         return Err("--fps must be between 1 and 60".to_owned());
@@ -209,8 +316,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Options, String> {
 
     Ok(Options {
         video_path,
-        width,
-        height,
+        max_width: width,
+        max_height: height,
         fps,
         volume,
         audio_enabled,

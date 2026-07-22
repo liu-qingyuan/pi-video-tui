@@ -39,7 +39,7 @@ export class NativeClient {
   private readonly spawnSidecar: SpawnSidecar;
   private child: ChildProcessWithoutNullStreams | undefined;
   private frame: VideoFrame | undefined;
-  private requestedSize: string | undefined;
+  private requestedBox: string | undefined;
   private stderrTail = "";
   private started = false;
   private stopping = false;
@@ -65,7 +65,7 @@ export class NativeClient {
     if (this.started) throw new Error("NativeClient has already been started");
     validateDimensions(width, height);
     this.started = true;
-    this.requestedSize = `${width}x${height}`;
+    this.requestedBox = `${width}x${height}`;
 
     const args = [
       "--video", this.options.videoPath,
@@ -98,8 +98,8 @@ export class NativeClient {
   resize(width: number, height: number): void {
     validateDimensions(width, height);
     const key = `${width}x${height}`;
-    if (key === this.requestedSize) return;
-    this.requestedSize = key;
+    if (key === this.requestedBox) return;
+    this.requestedBox = key;
     this.writeControl(`resize ${width} ${height}\n`);
   }
 
@@ -226,8 +226,10 @@ function delay(milliseconds: number): Promise<void> {
 }
 
 function validateDimensions(width: number, height: number): void {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
-    throw new RangeError("Native framebuffer dimensions must be positive integers");
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 2) {
+    throw new RangeError(
+      "Native render box width must be positive and height must be at least 2",
+    );
   }
 }
 
