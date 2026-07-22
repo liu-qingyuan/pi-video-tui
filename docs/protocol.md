@@ -31,6 +31,8 @@ FRAME 的每个像素为四字节 `R G B unused`。每一行从 `payload + y × 
 
 Node stream chunk 与 PIV1 message 没有一一对应关系。`NativeFrameParser` 支持 header/payload 被任意拆分，也支持一个 chunk 内包含多条消息。`NativeClient` 在一个 chunk 出现多帧时只发布最后一帧。
 
+native render thread 不直接写 pipe。独立 output thread 最多持有一个正在写的 frame 和一个可替换的 `latest_frame` slot；pipe 变慢时，新帧覆盖该 slot。因而跨 chunk 也不会形成无界旧帧队列，END 始终排在最后一个 latest frame 之后。
+
 ## Control lines
 
 stdin 接受 LF 结尾命令：
@@ -40,7 +42,7 @@ resize <width> <height>
 stop
 ```
 
-重复尺寸在 TypeScript Overlay、NativeClient 和 Rust loop 三处均会被去重。`stop` 使 sidecar 发送 END，按顺序释放 render context 和 mpv handle 后退出。
+首次尺寸来自 Pi `Component.render(width)` 的真实 Widget 宽度。后续重复尺寸在 TypeScript Overlay、NativeClient 和 Rust loop 三处均会被去重。`stop` 使播放循环结束；`MpvPlayer` 依次停止 event thread、释放 render context、销毁 mpv handle，output thread 随后刷出 END 并退出。
 
 ## Limits
 

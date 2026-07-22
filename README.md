@@ -22,11 +22,12 @@ video file -> libmpv -> CoreAudio
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
 - framebuffer 宽度等于 Widget 列数，高度等于 Widget 行数乘二。
 - 默认最多 80 列、20 行、15 FPS。
-- 30 FPS 源视频降到 15 FPS 时，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
+- 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
 - `q`、Escape 或 Ctrl+C 可跳过；EOF 后 Overlay 自动消失。
-- shutdown、错误和跳过路径均释放 render context、mpv handle、pipe 和子进程。
-- sidecar stdout 只承载 PIV1 二进制消息；从不写终端 ANSI。
+- shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
+- render thread 只调用 `mpv_render_*`；普通事件与 property 查询在专用 event thread。
+- sidecar stdout 只承载 PIV1 二进制消息；独立 output thread 只保留一个 latest-frame slot，从不写终端 ANSI。
 
 ## 环境要求
 
@@ -47,8 +48,8 @@ rg 'MPV_RENDER_API_TYPE_SW' "$(brew --prefix mpv)/include/mpv/render.h"
 
 ```bash
 cd /Users/liuqingyuan/work/pi-video-intro
-npm install
-npm run build:native
+npm install              # postinstall 会构建 native sidecar
+npm run build:native     # 可显式重建
 npm run verify
 ```
 
@@ -180,7 +181,7 @@ docs/
 ## 限制
 
 - 当前只在 Apple Silicon macOS + Homebrew libmpv 上实测。
-- npm tarball 包含 native 源码，不包含本机 Cargo `target/`；发布跨平台 npm 包前应增加按平台预编译 binary。
+- npm tarball 包含 native 源码并在 `postinstall` 调用 Cargo，不包含本机 Cargo `target/`；因此源码包安装仍要求 Rust、libmpv 和 pkg-config。发布免工具链的跨平台 npm 包前应增加按平台预编译 binary。
 - Software Render API 是 CPU renderer，配置大尺寸或高 FPS 会显著增加 TUI 与 ANSI 成本。
 
 MIT

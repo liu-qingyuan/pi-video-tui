@@ -17,8 +17,6 @@ export interface NativeClientOptions {
   videoPath: string;
   fps: number;
   volume: number;
-  initialWidth: number;
-  initialHeight: number;
 }
 
 export interface NativeClientCallbacks {
@@ -41,7 +39,7 @@ export class NativeClient {
   private readonly spawnSidecar: SpawnSidecar;
   private child: ChildProcessWithoutNullStreams | undefined;
   private frame: VideoFrame | undefined;
-  private requestedSize: string;
+  private requestedSize: string | undefined;
   private stderrTail = "";
   private started = false;
   private stopping = false;
@@ -58,20 +56,21 @@ export class NativeClient {
     this.options = options;
     this.callbacks = callbacks;
     this.spawnSidecar = spawnSidecar;
-    this.requestedSize = `${options.initialWidth}x${options.initialHeight}`;
     this.closePromise = new Promise((resolveClose) => {
       this.resolveClose = resolveClose;
     });
   }
 
-  start(): void {
+  start(width: number, height: number): void {
     if (this.started) throw new Error("NativeClient has already been started");
+    validateDimensions(width, height);
     this.started = true;
+    this.requestedSize = `${width}x${height}`;
 
     const args = [
       "--video", this.options.videoPath,
-      "--width", String(this.options.initialWidth),
-      "--height", String(this.options.initialHeight),
+      "--width", String(width),
+      "--height", String(height),
       "--fps", String(this.options.fps),
       "--volume", String(this.options.volume),
     ];
@@ -87,6 +86,7 @@ export class NativeClient {
     this.child.stdout.on("data", (chunk: Buffer) => this.handleStdout(chunk));
     this.child.stderr.setEncoding("utf8");
     this.child.stderr.on("data", (chunk: string) => this.captureStderr(chunk));
+    this.child.stdin.on("error", (error) => this.handleStdinError(error));
     this.child.once("error", (error) => this.fail(error));
     this.child.once("close", (code, signal) => this.handleClose(code, signal));
   }
@@ -96,10 +96,7 @@ export class NativeClient {
   }
 
   resize(width: number, height: number): void {
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
-      throw new RangeError("Native framebuffer dimensions must be positive integers");
-    }
-
+    validateDimensions(width, height);
     const key = `${width}x${height}`;
     if (key === this.requestedSize) return;
     this.requestedSize = key;
@@ -177,7 +174,14 @@ export class NativeClient {
 
   private writeControl(command: string): void {
     if (!this.child || this.exited || !this.child.stdin.writable) return;
-    this.child.stdin.write(command);
+    this.child.stdin.write(command, (error) => {
+      if (error) this.handleStdinError(error);
+    });
+  }
+
+  private handleStdinError(error: Error): void {
+    if (this.stopping || this.completed || this.exited) return;
+    this.fail(error);
   }
 
   private captureStderr(chunk: string): void {
@@ -219,6 +223,12 @@ function defaultSpawnSidecar(command: string, args: readonly string[]): ChildPro
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
+}
+
+function validateDimensions(width: number, height: number): void {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    throw new RangeError("Native framebuffer dimensions must be positive integers");
+  }
 }
 
 function asError(error: unknown): Error {

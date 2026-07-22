@@ -6,6 +6,7 @@ import { shouldDismissVideo } from "./input-controller.ts";
 
 export interface VideoFrameSource {
   latestFrame(): VideoFrame | undefined;
+  start(width: number, height: number): void;
   resize(width: number, height: number): void;
   stop(): void;
 }
@@ -41,7 +42,10 @@ export class VideoOverlay implements Component {
 
     const layout = computeVideoLayout(width, this.config, this.availableRows());
     const sizeKey = `${layout.columns}x${layout.pixelHeight}`;
-    if (sizeKey !== this.lastRequestedSize) {
+    if (this.lastRequestedSize === undefined) {
+      this.lastRequestedSize = sizeKey;
+      this.source.start(layout.columns, layout.pixelHeight);
+    } else if (sizeKey !== this.lastRequestedSize) {
       this.lastRequestedSize = sizeKey;
       this.source.resize(layout.columns, layout.pixelHeight);
     }

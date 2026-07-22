@@ -27,9 +27,10 @@ function blackFrame(): VideoFrame {
 
 describe("VideoOverlay", () => {
   it("renders a stable 80 by 20 half-block surface and requests its framebuffer size once", () => {
+    const start = vi.fn();
     const resize = vi.fn();
     const overlay = new VideoOverlay(
-      { latestFrame: blackFrame, resize, stop: vi.fn() },
+      { latestFrame: blackFrame, start, resize, stop: vi.fn() },
       config,
       vi.fn(),
     );
@@ -40,15 +41,29 @@ describe("VideoOverlay", () => {
     expect(first).toHaveLength(20);
     expect(first.every((line) => visibleWidth(line) === 80)).toBe(true);
     expect(second).toHaveLength(20);
-    expect(resize).toHaveBeenCalledTimes(1);
-    expect(resize).toHaveBeenCalledWith(80, 40);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(80, 40);
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("starts the sidecar with the first narrow Widget dimensions", () => {
+    const start = vi.fn();
+    const overlay = new VideoOverlay(
+      { latestFrame: () => undefined, start, resize: vi.fn(), stop: vi.fn() },
+      config,
+      vi.fn(),
+    );
+
+    overlay.render(50);
+
+    expect(start).toHaveBeenCalledWith(50, 28);
   });
 
   it("stops playback and closes on q", () => {
     const stop = vi.fn();
     const close = vi.fn();
     const overlay = new VideoOverlay(
-      { latestFrame: () => undefined, resize: vi.fn(), stop },
+      { latestFrame: () => undefined, start: vi.fn(), resize: vi.fn(), stop },
       config,
       close,
     );

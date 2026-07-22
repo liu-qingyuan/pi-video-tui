@@ -3,7 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
 import { loadIntroConfig, type IntroConfig } from "./config.ts";
 import { NativeClient, resolveNativeBinary } from "./native-client.ts";
-import { computeVideoLayout, VideoOverlay } from "./video-overlay.ts";
+import { VideoOverlay } from "./video-overlay.ts";
 
 interface ActivePlayback {
   client: NativeClient;
@@ -54,15 +54,12 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
           };
 
           const visibleRows = () => Math.max(1, tui.terminal.rows - 2);
-          const initialLayout = computeVideoLayout(config.maxWidth, config, visibleRows());
           const client = new NativeClient(
             {
               binaryPath,
               videoPath: config.videoPath,
               fps: config.fps,
               volume: config.volume,
-              initialWidth: initialLayout.columns,
-              initialHeight: initialLayout.pixelHeight,
             },
             {
               onReady: () => tui.requestRender(),
@@ -78,7 +75,6 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
           overlay = new VideoOverlay(client, config, close, visibleRows);
           localPlayback = { client, overlay };
           activePlayback = localPlayback;
-          client.start();
           return overlay;
         },
         {

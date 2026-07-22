@@ -20,13 +20,16 @@ flowchart LR
     video["视频文件"] --> mpv["libmpv 播放实例"]
     mpv --> audio["系统音频设备"]
     mpv --> sw["Software Render API rgb0"]
-    sw --> sidecar["Rust sidecar"]
-    sidecar -->|"PIV1 二进制帧"| client["TypeScript NativeClient"]
+    sw --> sidecar["Rust render thread"]
+    sidecar --> slot["单槽 latest frame"]
+    slot --> output["Rust output thread"]
+    output -->|"PIV1 二进制帧"| client["TypeScript NativeClient"]
     client --> latest["Latest-frame buffer"]
     latest --> renderer["Half-block renderer"]
     renderer --> overlay["Pi TUI Overlay"]
     overlay --> tui["Pi TUI renderer"]
     client -->|"resize / stop"| sidecar
+    mpv --> events["Rust event thread"]
 ```
 
 ## 时序图：当前
@@ -52,7 +55,9 @@ sequenceDiagram
     participant Ext as VideoIntroExtension
     participant UI as Pi Overlay
     participant Client as NativeClient
-    participant Native as Rust sidecar
+    participant Native as Rust render thread
+    participant Output as Latest-frame output
+    participant Events as mpv event thread
     participant Mpv as libmpv
     participant Audio as 系统音频
     Pi->>Ext: session_start reason=startup
@@ -60,11 +65,12 @@ sequenceDiagram
     Ext->>Client: start config
     Client->>Native: spawn(video, size, fps)
     Native->>Mpv: create + initialize + render context
+    Native->>Events: start event loop
     Mpv->>Audio: 播放音频
     loop 最多 15 FPS
         Mpv-->>Native: render update
-        Native->>Native: 覆盖为最新 rgb0 frame
-        Native-->>Client: PIV1 frame
+        Native->>Output: replace latest rgb0 frame
+        Output-->>Client: PIV1 frame
         Client->>Client: 替换 latest frame
         Client-->>UI: requestRender
         UI->>UI: half-block render
@@ -161,6 +167,18 @@ classDiagram
         +run(config)
         +handleCommand(command)
     }
+    class FrameRateGate {
+        +new(sourceFps, targetFps)
+        +shouldEmit() bool
+    }
+    class LatestFrameWriter {
+        +sendFrame(frame)
+        +finishEnd(reason)
+    }
+    class MpvEventThread {
+        +waitEvent()
+        +readProperties()
+    }
     class MpvPlayer {
         +initialize()
         +renderRgb0(surface)
@@ -172,14 +190,17 @@ classDiagram
     VideoOverlay --> HalfBlockRenderer
     NativeClient --> FrameParser
     NativeClient --> NativeSidecar: stdin/stdout IPC
+    NativeSidecar --> FrameRateGate
+    NativeSidecar --> LatestFrameWriter
+    NativeSidecar --> MpvEventThread
     NativeSidecar --> MpvPlayer
 ```
 
 ## 固定设计决策
 
 1. mpv 是唯一的播放时钟和音频输出者；TypeScript 的刷新节流不控制媒体时间。
-2. sidecar 在 mpv 更新回调后最多按配置 FPS 输出一帧，跳过中间更新，不排队补发。
+2. sidecar 按 libmpv 源 FPS 和配置目标 FPS 维护帧预算；每个更新执行 emit 或 skip，不排队补发。
 3. IPC 的 stdout 只承载带长度前缀的 `PIV1` 二进制消息；日志只写 stderr。
 4. framebuffer 使用 `rgb0`，每行 stride 向 64 字节对齐，目标高度为 Overlay 行数乘二。
 5. 只有 `session_start.reason === "startup"` 才自动播放；`reload/new/resume/fork` 不重复播放。
-6. Overlay 关闭后必须先释放 render context，再销毁 mpv handle，最后结束 sidecar。
+6. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。

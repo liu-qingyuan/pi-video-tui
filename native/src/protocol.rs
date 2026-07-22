@@ -1,4 +1,7 @@
+use std::collections::VecDeque;
 use std::io::{self, Write};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
 
 pub const HEADER_LEN: usize = 20;
 const MAGIC: &[u8; 4] = b"PIV1";
@@ -93,6 +96,283 @@ pub fn parse_control_command(line: &str) -> Result<ControlCommand, String> {
         }
         _ => Err("expected `resize <width> <height>` or `stop`".to_owned()),
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OutputStats {
+    pub dropped_frames: u64,
+}
+
+pub struct LatestFrameWriter {
+    shared: Arc<SharedOutput>,
+    worker: Option<JoinHandle<()>>,
+}
+
+struct SharedOutput {
+    state: Mutex<OutputState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct OutputState {
+    controls: VecDeque<OutputMessage>,
+    latest_frame: Option<FrameMessage>,
+    terminal: Option<OutputMessage>,
+    closing: bool,
+    dropped_frames: u64,
+    failure: Option<OutputFailure>,
+}
+
+struct FrameMessage {
+    width: u16,
+    height: u16,
+    stride: u16,
+    sequence: u32,
+    pixels: Vec<u8>,
+}
+
+enum OutputMessage {
+    Ready { width: u16, height: u16 },
+    Text { kind: MessageKind, text: String },
+}
+
+#[derive(Clone)]
+struct OutputFailure {
+    kind: io::ErrorKind,
+    message: String,
+}
+
+impl LatestFrameWriter {
+    pub fn new<W>(output: W) -> io::Result<Self>
+    where
+        W: Write + Send + 'static,
+    {
+        let shared = Arc::new(SharedOutput {
+            state: Mutex::new(OutputState::default()),
+            changed: Condvar::new(),
+        });
+        let worker_shared = Arc::clone(&shared);
+        let worker = thread::Builder::new()
+            .name("pi-video-intro-output".to_owned())
+            .spawn(move || output_loop(ProtocolWriter::new(output), worker_shared))?;
+        Ok(Self {
+            shared,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn send_ready(&self, width: u16, height: u16) -> io::Result<()> {
+        self.enqueue_control(OutputMessage::Ready { width, height })
+    }
+
+    pub fn send_info(&self, message: &str) -> io::Result<()> {
+        self.enqueue_control(OutputMessage::Text {
+            kind: MessageKind::Info,
+            text: message.to_owned(),
+        })
+    }
+
+    pub fn send_frame(
+        &self,
+        width: u16,
+        height: u16,
+        stride: u16,
+        sequence: u32,
+        pixels: &[u8],
+    ) -> io::Result<()> {
+        let mut state = self.lock_state()?;
+        check_output_state(&state)?;
+        if state
+            .latest_frame
+            .replace(FrameMessage {
+                width,
+                height,
+                stride,
+                sequence,
+                pixels: pixels.to_vec(),
+            })
+            .is_some()
+        {
+            state.dropped_frames += 1;
+        }
+        self.shared.changed.notify_one();
+        Ok(())
+    }
+
+    pub fn check_error(&self) -> io::Result<()> {
+        let state = self.lock_state()?;
+        check_output_state(&state)
+    }
+
+    pub fn finish_end(self, reason: &str) -> io::Result<OutputStats> {
+        self.finish(MessageKind::End, reason, false)
+    }
+
+    pub fn finish_error(self, message: &str) -> io::Result<OutputStats> {
+        self.finish(MessageKind::Error, message, true)
+    }
+
+    fn enqueue_control(&self, message: OutputMessage) -> io::Result<()> {
+        let mut state = self.lock_state()?;
+        check_output_state(&state)?;
+        state.controls.push_back(message);
+        self.shared.changed.notify_one();
+        Ok(())
+    }
+
+    fn finish(
+        mut self,
+        kind: MessageKind,
+        text: &str,
+        discard_latest_frame: bool,
+    ) -> io::Result<OutputStats> {
+        {
+            let mut state = self.lock_state()?;
+            if discard_latest_frame {
+                state.latest_frame = None;
+            }
+            if state.failure.is_none() {
+                state.terminal = Some(OutputMessage::Text {
+                    kind,
+                    text: text.to_owned(),
+                });
+            }
+            state.closing = true;
+            self.shared.changed.notify_all();
+        }
+
+        if let Some(worker) = self.worker.take() {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("native output thread panicked"))?;
+        }
+
+        let state = self.lock_state()?;
+        check_output_failure(&state)?;
+        Ok(OutputStats {
+            dropped_frames: state.dropped_frames,
+        })
+    }
+
+    fn lock_state(&self) -> io::Result<MutexGuard<'_, OutputState>> {
+        self.shared
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("native output state was poisoned"))
+    }
+}
+
+impl Drop for LatestFrameWriter {
+    fn drop(&mut self) {
+        if self.worker.is_none() {
+            return;
+        }
+        if let Ok(mut state) = self.shared.state.lock() {
+            state.controls.clear();
+            state.latest_frame = None;
+            state.terminal = None;
+            state.closing = true;
+            self.shared.changed.notify_all();
+        }
+        self.worker.take();
+    }
+}
+
+fn output_loop<W: Write>(mut writer: ProtocolWriter<W>, shared: Arc<SharedOutput>) {
+    loop {
+        let message = {
+            let mut state = match shared.state.lock() {
+                Ok(state) => state,
+                Err(_) => return,
+            };
+            loop {
+                if state.failure.is_some() {
+                    return;
+                }
+                if let Some(control) = state.controls.pop_front() {
+                    break Some(OutputWork::Control(control));
+                }
+                if let Some(frame) = state.latest_frame.take() {
+                    break Some(OutputWork::Frame(frame));
+                }
+                if let Some(terminal) = state.terminal.take() {
+                    break Some(OutputWork::Control(terminal));
+                }
+                if state.closing {
+                    break None;
+                }
+                state = match shared.changed.wait(state) {
+                    Ok(state) => state,
+                    Err(_) => return,
+                };
+            }
+        };
+
+        let Some(message) = message else {
+            return;
+        };
+        if let Err(error) = write_output_work(&mut writer, message) {
+            if let Ok(mut state) = shared.state.lock() {
+                state.failure = Some(OutputFailure {
+                    kind: error.kind(),
+                    message: error.to_string(),
+                });
+                state.controls.clear();
+                state.latest_frame = None;
+                state.terminal = None;
+                state.closing = true;
+                shared.changed.notify_all();
+            }
+            return;
+        }
+    }
+}
+
+enum OutputWork {
+    Control(OutputMessage),
+    Frame(FrameMessage),
+}
+
+fn write_output_work<W: Write>(writer: &mut ProtocolWriter<W>, work: OutputWork) -> io::Result<()> {
+    match work {
+        OutputWork::Control(OutputMessage::Ready { width, height }) => {
+            writer.send_ready(width, height)
+        }
+        OutputWork::Control(OutputMessage::Text { kind, text }) => match kind {
+            MessageKind::End => writer.send_end(&text),
+            MessageKind::Error => writer.send_error(&text),
+            MessageKind::Info => writer.send_info(&text),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid queued text message kind",
+            )),
+        },
+        OutputWork::Frame(frame) => writer.send_frame(
+            frame.width,
+            frame.height,
+            frame.stride,
+            frame.sequence,
+            &frame.pixels,
+        ),
+    }
+}
+
+fn check_output_failure(state: &OutputState) -> io::Result<()> {
+    if let Some(failure) = &state.failure {
+        return Err(io::Error::new(failure.kind, failure.message.clone()));
+    }
+    Ok(())
+}
+
+fn check_output_state(state: &OutputState) -> io::Result<()> {
+    check_output_failure(state)?;
+    if state.closing {
+        return Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "native output is closing",
+        ));
+    }
+    Ok(())
 }
 
 pub struct ProtocolWriter<W: Write> {

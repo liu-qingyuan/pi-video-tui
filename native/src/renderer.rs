@@ -28,6 +28,55 @@ impl Display for SurfaceError {
 
 impl Error for SurfaceError {}
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct FrameRateError;
+
+impl Display for FrameRateError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("frame rates must be finite positive numbers")
+    }
+}
+
+impl Error for FrameRateError {}
+
+pub struct FrameRateGate {
+    source_fps: f64,
+    target_fps: f64,
+    budget: f64,
+}
+
+impl FrameRateGate {
+    pub fn new(source_fps: f64, target_fps: f64) -> Result<Self, FrameRateError> {
+        if !source_fps.is_finite()
+            || !target_fps.is_finite()
+            || source_fps <= 0.0
+            || target_fps <= 0.0
+        {
+            return Err(FrameRateError);
+        }
+
+        Ok(Self {
+            source_fps,
+            target_fps,
+            budget: (source_fps - target_fps).max(0.0),
+        })
+    }
+
+    pub fn should_emit(&mut self) -> bool {
+        if self.target_fps >= self.source_fps {
+            return true;
+        }
+
+        self.budget += self.target_fps;
+        if self.budget + self.source_fps * 1e-9 < self.source_fps {
+            return false;
+        }
+
+        self.budget = (self.budget - self.source_fps).max(0.0);
+        true
+    }
+}
+
 pub struct Rgb0Surface {
     pointer: NonNull<u8>,
     layout: Layout,

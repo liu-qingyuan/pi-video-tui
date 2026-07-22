@@ -5,6 +5,10 @@ use std::fmt::{Display, Formatter};
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
@@ -68,6 +72,7 @@ unsafe extern "C" {
     ) -> c_int;
     fn mpv_command(handle: *mut MpvHandle, args: *const *const c_char) -> c_int;
     fn mpv_wait_event(handle: *mut MpvHandle, timeout: f64) -> *const MpvEvent;
+    fn mpv_wakeup(handle: *mut MpvHandle);
     fn mpv_get_property_string(handle: *mut MpvHandle, name: *const c_char) -> *mut c_char;
     fn mpv_free(data: *mut c_void);
     fn mpv_error_string(error: c_int) -> *const c_char;
@@ -101,19 +106,41 @@ impl Display for MpvError {
 
 impl Error for MpvError {}
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub enum PlayerEvent {
-    None,
-    FileLoaded,
-    AudioReconfigured,
-    End { reason: &'static str, error: c_int },
+    FileLoaded {
+        source_fps: Option<f64>,
+        diagnostics: String,
+    },
+    AudioReconfigured {
+        diagnostics: String,
+    },
+    End {
+        reason: &'static str,
+        error: c_int,
+    },
     Shutdown,
 }
+
+struct RenderUpdateSignal {
+    pending: AtomicBool,
+    mutex: Mutex<()>,
+    changed: Condvar,
+}
+
+struct SendMpvHandle(*mut MpvHandle);
+
+// libmpv permits different threads to use one handle concurrently; only
+// mpv_wait_event itself must have a single caller for a given handle.
+unsafe impl Send for SendMpvHandle {}
 
 pub struct MpvPlayer {
     handle: *mut MpvHandle,
     render_context: *mut MpvRenderContext,
-    update_pending: Box<AtomicBool>,
+    update_signal: Box<RenderUpdateSignal>,
+    events: Receiver<PlayerEvent>,
+    event_stop: Arc<AtomicBool>,
+    event_thread: Option<JoinHandle<()>>,
 }
 
 impl MpvPlayer {
@@ -123,10 +150,19 @@ impl MpvPlayer {
             return Err(MpvError("mpv_create returned null".to_owned()));
         }
 
+        let (event_sender, event_receiver) = mpsc::channel();
+        let event_stop = Arc::new(AtomicBool::new(false));
         let mut player = Self {
             handle,
             render_context: ptr::null_mut(),
-            update_pending: Box::new(AtomicBool::new(false)),
+            update_signal: Box::new(RenderUpdateSignal {
+                pending: AtomicBool::new(false),
+                mutex: Mutex::new(()),
+                changed: Condvar::new(),
+            }),
+            events: event_receiver,
+            event_stop,
+            event_thread: None,
         };
 
         for (name, value) in [
@@ -175,7 +211,8 @@ impl MpvPlayer {
             "mpv_render_context_create(sw)",
         )?;
 
-        let callback_context = player.update_pending.as_ref() as *const AtomicBool as *mut c_void;
+        let callback_context =
+            player.update_signal.as_ref() as *const RenderUpdateSignal as *mut c_void;
         unsafe {
             mpv_render_context_set_update_callback(
                 player.render_context,
@@ -185,38 +222,42 @@ impl MpvPlayer {
         };
 
         player.load_file(video_path)?;
+        let event_handle = SendMpvHandle(player.handle);
+        let worker_stop = Arc::clone(&player.event_stop);
+        player.event_thread = Some(
+            thread::Builder::new()
+                .name("pi-video-intro-mpv-events".to_owned())
+                .spawn(move || event_loop(event_handle, event_sender, worker_stop))
+                .map_err(|error| MpvError(format!("failed to start mpv event thread: {error}")))?,
+        );
         Ok(player)
     }
 
-    pub fn poll_event(&mut self, timeout_seconds: f64) -> PlayerEvent {
-        let event = unsafe { mpv_wait_event(self.handle, timeout_seconds) };
-        if event.is_null() {
-            return PlayerEvent::None;
-        }
-
-        let event = unsafe { &*event };
-        match event.event_id {
-            MPV_EVENT_NONE => PlayerEvent::None,
-            MPV_EVENT_FILE_LOADED => PlayerEvent::FileLoaded,
-            MPV_EVENT_AUDIO_RECONFIG => PlayerEvent::AudioReconfigured,
-            MPV_EVENT_SHUTDOWN => PlayerEvent::Shutdown,
-            MPV_EVENT_END_FILE if !event.data.is_null() => {
-                let end = unsafe { &*(event.data as *const MpvEventEndFile) };
-                PlayerEvent::End {
-                    reason: end_reason_name(end.reason),
-                    error: end.error,
-                }
-            }
-            MPV_EVENT_END_FILE => PlayerEvent::End {
-                reason: "unknown",
-                error: event.error,
-            },
-            _ => PlayerEvent::None,
+    pub fn poll_event(&mut self) -> Option<PlayerEvent> {
+        match self.events.try_recv() {
+            Ok(event) => Some(event),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(PlayerEvent::Shutdown),
         }
     }
 
-    pub fn take_frame_update(&mut self) -> bool {
-        if !self.update_pending.swap(false, Ordering::AcqRel) {
+    pub fn wait_for_frame_update(&mut self, timeout: Duration) -> bool {
+        if !self.update_signal.pending.load(Ordering::Acquire) {
+            let guard = self
+                .update_signal
+                .mutex
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = self
+                .update_signal
+                .changed
+                .wait_timeout_while(guard, timeout, |_| {
+                    !self.update_signal.pending.load(Ordering::Acquire)
+                })
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+
+        if !self.update_signal.pending.swap(false, Ordering::AcqRel) {
             return false;
         }
         unsafe { mpv_render_context_update(self.render_context) & MPV_RENDER_UPDATE_FRAME != 0 }
@@ -273,20 +314,6 @@ impl MpvPlayer {
         )
     }
 
-    pub fn diagnostics(&self) -> String {
-        let video = self.property_string("video-format");
-        let video_width = self.property_string("video-params/w");
-        let video_height = self.property_string("video-params/h");
-        let audio = self.property_string("audio-codec-name");
-        let sample_rate = self.property_string("audio-out-params/samplerate");
-        let channels = self.property_string("audio-out-params/channels");
-        let audio_output = self.property_string("current-ao");
-        let audio_device = self.property_string("audio-device");
-        format!(
-            "video={video} {video_width}x{video_height}; audio={audio} {sample_rate}Hz {channels}; ao={audio_output}; device={audio_device}"
-        )
-    }
-
     fn set_option(&mut self, name: &str, value: &str) -> Result<(), MpvError> {
         let name = c_string(name, "option name")?;
         let value = c_string(value, "option value")?;
@@ -311,26 +338,18 @@ impl MpvPlayer {
             "mpv_command(loadfile)",
         )
     }
-
-    fn property_string(&self, name: &str) -> String {
-        let Ok(name) = CString::new(name) else {
-            return "n/a".to_owned();
-        };
-        let value = unsafe { mpv_get_property_string(self.handle, name.as_ptr()) };
-        if value.is_null() {
-            return "n/a".to_owned();
-        }
-
-        let result = unsafe { CStr::from_ptr(value) }
-            .to_string_lossy()
-            .into_owned();
-        unsafe { mpv_free(value.cast()) };
-        result
-    }
 }
 
 impl Drop for MpvPlayer {
     fn drop(&mut self) {
+        self.event_stop.store(true, Ordering::Release);
+        if !self.handle.is_null() {
+            unsafe { mpv_wakeup(self.handle) };
+        }
+        if let Some(event_thread) = self.event_thread.take() {
+            let _ = event_thread.join();
+        }
+
         if !self.render_context.is_null() {
             unsafe {
                 mpv_render_context_set_update_callback(self.render_context, None, ptr::null_mut());
@@ -346,9 +365,88 @@ impl Drop for MpvPlayer {
 }
 
 unsafe extern "C" fn render_update_callback(context: *mut c_void) {
-    if let Some(pending) = unsafe { (context as *const AtomicBool).as_ref() } {
-        pending.store(true, Ordering::Release);
+    if let Some(signal) = unsafe { (context as *const RenderUpdateSignal).as_ref() } {
+        signal.pending.store(true, Ordering::Release);
+        signal.changed.notify_one();
     }
+}
+
+fn event_loop(handle: SendMpvHandle, sender: Sender<PlayerEvent>, stop: Arc<AtomicBool>) {
+    while !stop.load(Ordering::Acquire) {
+        let event = unsafe { mpv_wait_event(handle.0, -1.0) };
+        if stop.load(Ordering::Acquire) || event.is_null() {
+            break;
+        }
+
+        let event = unsafe { &*event };
+        let message = match event.event_id {
+            MPV_EVENT_NONE => None,
+            MPV_EVENT_FILE_LOADED => Some(PlayerEvent::FileLoaded {
+                source_fps: video_fps(handle.0),
+                diagnostics: diagnostics(handle.0),
+            }),
+            MPV_EVENT_AUDIO_RECONFIG => Some(PlayerEvent::AudioReconfigured {
+                diagnostics: diagnostics(handle.0),
+            }),
+            MPV_EVENT_SHUTDOWN => Some(PlayerEvent::Shutdown),
+            MPV_EVENT_END_FILE if !event.data.is_null() => {
+                let end = unsafe { &*(event.data as *const MpvEventEndFile) };
+                Some(PlayerEvent::End {
+                    reason: end_reason_name(end.reason),
+                    error: end.error,
+                })
+            }
+            MPV_EVENT_END_FILE => Some(PlayerEvent::End {
+                reason: "unknown",
+                error: event.error,
+            }),
+            _ => None,
+        };
+
+        if message.is_some_and(|message| sender.send(message).is_err()) {
+            break;
+        }
+    }
+}
+
+fn diagnostics(handle: *mut MpvHandle) -> String {
+    let video = property_string(handle, "video-format");
+    let video_width = property_string(handle, "video-params/w");
+    let video_height = property_string(handle, "video-params/h");
+    let video_fps = video_fps(handle)
+        .map(|fps| format!("{fps:.3}fps"))
+        .unwrap_or_else(|| "n/a fps".to_owned());
+    let audio = property_string(handle, "audio-codec-name");
+    let sample_rate = property_string(handle, "audio-out-params/samplerate");
+    let channels = property_string(handle, "audio-out-params/channels");
+    let audio_output = property_string(handle, "current-ao");
+    let audio_device = property_string(handle, "audio-device");
+    format!(
+        "video={video} {video_width}x{video_height} {video_fps}; audio={audio} {sample_rate}Hz {channels}; ao={audio_output}; device={audio_device}"
+    )
+}
+
+fn video_fps(handle: *mut MpvHandle) -> Option<f64> {
+    ["container-fps", "estimated-vf-fps"]
+        .into_iter()
+        .find_map(|name| property_string(handle, name).parse::<f64>().ok())
+        .filter(|fps| fps.is_finite() && *fps > 0.0)
+}
+
+fn property_string(handle: *mut MpvHandle, name: &str) -> String {
+    let Ok(name) = CString::new(name) else {
+        return "n/a".to_owned();
+    };
+    let value = unsafe { mpv_get_property_string(handle, name.as_ptr()) };
+    if value.is_null() {
+        return "n/a".to_owned();
+    }
+
+    let result = unsafe { CStr::from_ptr(value) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { mpv_free(value.cast()) };
+    result
 }
 
 fn c_string(value: &str, description: &str) -> Result<CString, MpvError> {

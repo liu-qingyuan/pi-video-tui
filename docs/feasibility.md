@@ -40,8 +40,8 @@ npm run probe -- "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
 - frame 数：45。
 - 每帧：80×40，stride 320，payload 12,800 字节。
 - 像素通道范围：0–255；非黑通道 383,362，确认 framebuffer 非空且内容变化。
-- 进程 CPU：0.30 秒 user + 0.07 秒 system / 5.24 秒 wall，约占单核 7%。
-- 最大常驻内存：约 132 MiB。
+- 进程 CPU：0.19 秒 user + 0.06 秒 system / 3.65 秒 wall，约占单核 7%。
+- 最大常驻内存：约 130 MiB。
 
 ## 音频验证
 
@@ -55,12 +55,14 @@ video=h264 1280x720; audio=aac 44100Hz stereo; ao=coreaudio; device=auto
 
 ## 帧率与同步策略
 
-源视频为 30 FPS，TUI 目标为 15 FPS。sidecar 不忽略 mpv 的帧推进要求：每次 `MPV_RENDER_UPDATE_FRAME` 都调用一次 `mpv_render_context_render()`。
+源视频为 30 FPS，TUI 目标为 15 FPS。`FILE_LOADED` 后 sidecar 读取 libmpv 的 `container-fps`，使用帧预算均匀抽样；30→15 时严格执行一次 emit、一次 skip。这个 gate 不读取 wall clock，也不是第二个媒体定时器。
 
-- 到达输出间隔：渲染到 `rgb0` surface 并发送最新帧。
-- 未到输出间隔：使用 `MPV_RENDER_PARAM_SKIP_RENDERING=1` 消费该帧。
+sidecar 不忽略 mpv 的帧推进要求：每次 `MPV_RENDER_UPDATE_FRAME` 都调用一次 `mpv_render_context_render()`。
 
-因此不会积压旧帧，且默认 `BLOCK_FOR_TARGET_TIME` 行为仍由 mpv 对齐音频时钟。
+- gate emit：渲染到 `rgb0` surface 并发送最新帧。
+- gate skip：使用 `MPV_RENDER_PARAM_SKIP_RENDERING=1` 消费该帧。
+
+因此不会积压旧帧，且默认 `BLOCK_FOR_TARGET_TIME` 行为仍由 mpv 对齐音频时钟。45 个输出帧在 3.65 秒内完成，扣除初始化后约为目标 15 FPS。
 
 ## Node 直连评估
 
@@ -75,4 +77,4 @@ Node 直接 FFI 理论上可行，但不作为最终路径：render update callb
 | `rgb0` 80×40 framebuffer 稳定输出 | 通过 |
 | 同实例系统音频播放 | 通过，CoreAudio 44.1 kHz stereo |
 | Node 直接调用是否优先 | 否，采用已验证的 Rust sidecar |
-| 初始 CPU 阈值低于 80% | 通过，sidecar 探针约 7% 单核 |
+| CPU 阈值低于 80% | 通过；sidecar 探针约 7%，Pi/Node + native 采样峰值和 38.4% |

@@ -17,6 +17,7 @@
     "native/build.rs",
     "native/src",
     "native/bin",
+    "scripts/build-native.mjs",
     "scripts/probe-sidecar.mjs",
     "docs",
     "README.md",
@@ -28,7 +29,8 @@
     ]
   },
   "scripts": {
-    "build:native": "cargo build --manifest-path native/Cargo.toml --release",
+    "postinstall": "node scripts/build-native.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",
     "test:native": "cargo test --manifest-path native/Cargo.toml",

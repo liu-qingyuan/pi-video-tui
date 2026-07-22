@@ -1,14 +1,14 @@
 use pi_video_intro_native::mpv::{MpvPlayer, PlayerEvent};
-use pi_video_intro_native::protocol::{ControlCommand, ProtocolWriter, parse_control_command};
-use pi_video_intro_native::renderer::Rgb0Surface;
+use pi_video_intro_native::protocol::{ControlCommand, LatestFrameWriter, parse_control_command};
+use pi_video_intro_native::renderer::{FrameRateGate, Rgb0Surface};
 use std::env;
 use std::error::Error;
-use std::io::{self, BufRead, StdoutLock};
+use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Debug)]
 struct Options {
@@ -30,43 +30,53 @@ fn main() -> ExitCode {
         }
     };
 
-    let stdout = io::stdout();
-    let mut writer = ProtocolWriter::new(stdout.lock());
-    match run(options, &mut writer) {
-        Ok(reason) => {
-            if let Err(error) = writer.send_end(&reason) {
-                eprintln!("failed to send end message: {error}");
-                return ExitCode::FAILURE;
-            }
-            ExitCode::SUCCESS
+    let writer = match LatestFrameWriter::new(io::stdout()) {
+        Ok(writer) => writer,
+        Err(error) => {
+            eprintln!("failed to start native output thread: {error}");
+            return ExitCode::FAILURE;
         }
+    };
+
+    match run(options, &writer) {
+        Ok(reason) => match writer.finish_end(&reason) {
+            Ok(stats) => {
+                if stats.dropped_frames > 0 {
+                    eprintln!(
+                        "native output replaced {} pending frame(s)",
+                        stats.dropped_frames
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("failed to finish native output: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
             let message = error.to_string();
             eprintln!("pi-video-intro-native: {message}");
-            let _ = writer.send_error(&message);
+            let _ = writer.finish_error(&message);
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(
-    options: Options,
-    writer: &mut ProtocolWriter<StdoutLock<'_>>,
-) -> Result<String, Box<dyn Error>> {
+fn run(options: Options, writer: &LatestFrameWriter) -> Result<String, Box<dyn Error>> {
     let mut surface = Rgb0Surface::new(options.width, options.height)?;
     let mut player = MpvPlayer::new(&options.video_path, options.volume, options.audio_enabled)?;
     writer.send_ready(surface.width(), surface.height())?;
 
     let controls = spawn_control_reader();
-    let output_interval = Duration::from_secs_f64(1.0 / f64::from(options.fps));
-    let mut last_output = Instant::now()
-        .checked_sub(output_interval)
-        .unwrap_or_else(Instant::now);
+    let target_fps = f64::from(options.fps);
+    let mut frame_rate_gate = FrameRateGate::new(target_fps, target_fps)?;
     let mut sequence = 0_u32;
     let mut emitted_frames = 0_u32;
     let mut file_loaded = false;
 
     loop {
+        writer.check_error()?;
         while let Ok(command) = controls.try_recv() {
             match command {
                 ControlCommand::Stop => return Ok("stopped".to_owned()),
@@ -79,35 +89,39 @@ fn run(
             }
         }
 
-        match player.poll_event(0.005) {
-            PlayerEvent::None => {}
-            PlayerEvent::FileLoaded => {
-                file_loaded = true;
-                let diagnostics = player.diagnostics();
-                eprintln!("libmpv file loaded: {diagnostics}");
-                writer.send_info(&diagnostics)?;
-            }
-            PlayerEvent::AudioReconfigured => {
-                let diagnostics = player.diagnostics();
-                eprintln!("libmpv audio configured: {diagnostics}");
-                writer.send_info(&diagnostics)?;
-            }
-            PlayerEvent::End { reason, error } => {
-                if error < 0 {
-                    return Err(
-                        format!("playback ended with {reason}: libmpv error {error}").into(),
-                    );
+        while let Some(event) = player.poll_event() {
+            match event {
+                PlayerEvent::FileLoaded {
+                    source_fps,
+                    diagnostics,
+                } => {
+                    file_loaded = true;
+                    frame_rate_gate =
+                        FrameRateGate::new(source_fps.unwrap_or(target_fps), target_fps)?;
+                    eprintln!("libmpv file loaded: {diagnostics}");
+                    writer.send_info(&diagnostics)?;
                 }
-                return Ok(reason.to_owned());
+                PlayerEvent::AudioReconfigured { diagnostics } => {
+                    eprintln!("libmpv audio configured: {diagnostics}");
+                    writer.send_info(&diagnostics)?;
+                }
+                PlayerEvent::End { reason, error } => {
+                    if error < 0 {
+                        return Err(
+                            format!("playback ended with {reason}: libmpv error {error}").into(),
+                        );
+                    }
+                    return Ok(reason.to_owned());
+                }
+                PlayerEvent::Shutdown => return Ok("shutdown".to_owned()),
             }
-            PlayerEvent::Shutdown => return Ok("shutdown".to_owned()),
         }
 
-        if !player.take_frame_update() {
+        if !player.wait_for_frame_update(Duration::from_millis(5)) {
             continue;
         }
 
-        if file_loaded && last_output.elapsed() >= output_interval {
+        if file_loaded && frame_rate_gate.should_emit() {
             player.render_frame(&mut surface)?;
             sequence = sequence.wrapping_add(1);
             writer.send_frame(
@@ -118,7 +132,6 @@ fn run(
                 surface.bytes(),
             )?;
             emitted_frames += 1;
-            last_output = Instant::now();
 
             if options.max_frames == Some(emitted_frames) {
                 return Ok("probe-complete".to_owned());

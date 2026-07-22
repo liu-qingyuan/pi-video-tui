@@ -45,14 +45,12 @@ describe("NativeClient", () => {
         videoPath: "/fake/video.mp4",
         fps: 15,
         volume: 100,
-        initialWidth: 80,
-        initialHeight: 40,
       },
       { onFrame },
       () => process as unknown as ChildProcessWithoutNullStreams,
     );
 
-    client.start();
+    client.start(80, 40);
     process.stdout.write(Buffer.concat([frameMessage(1, 20), frameMessage(2, 40)]));
     client.resize(72, 36);
     client.resize(72, 36);
@@ -64,6 +62,31 @@ describe("NativeClient", () => {
 
     process.exitCode = 0;
     process.emit("close", 0, null);
+    await client.dispose();
+  });
+
+  it("reports an unexpected stdin EPIPE without an unhandled stream error", async () => {
+    const process = new FakeSidecar();
+    const onError = vi.fn();
+    const client = new NativeClient(
+      {
+        binaryPath: "/fake/sidecar",
+        videoPath: "/fake/video.mp4",
+        fps: 15,
+        volume: 100,
+      },
+      { onError },
+      () => process as unknown as ChildProcessWithoutNullStreams,
+    );
+
+    client.start(80, 40);
+    process.stdin.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0]?.[0].message).toContain("EPIPE");
+
+    process.exitCode = 1;
+    process.emit("close", 1, null);
     await client.dispose();
   });
 });
