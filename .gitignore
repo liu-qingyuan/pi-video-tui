@@ -5,3 +5,8 @@ native/target/
 .DS_Store
 assets/*.mp4
 !assets/.gitkeep
+
+.ralph/
+AGENTS.md
+.claude/
+CLAUDE.md
