@@ -2,12 +2,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { visibleWidth, type Terminal } from "@earendil-works/pi-tui";
 import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
-import { loadIntroConfig, type IntroConfig } from "./config.ts";
+import { loadVideoTuiConfig, type VideoTuiConfig } from "./config.ts";
 import { shouldDismissVideo } from "./input-controller.ts";
 import { NativeClient, resolveNativeBinary } from "./native-client.ts";
 import { VideoWidget } from "./video-widget.ts";
 
-const VIDEO_WIDGET_KEY = "pi-video-intro";
+const VIDEO_WIDGET_KEY = "pi-video-tui";
 const FIXED_LAYOUT_ROWS = 6;
 const MAX_EDITOR_PADDING_COLUMNS = 6;
 const SYNCHRONIZED_OUTPUT_MARKERS = /\x1b\[\?2026[hl]/g;
@@ -17,19 +17,19 @@ interface ActivePlayback {
   close(): Promise<void>;
 }
 
-export default function videoIntroExtension(pi: ExtensionAPI): void {
+export default function videoTuiExtension(pi: ExtensionAPI): void {
   let activePlayback: ActivePlayback | undefined;
   let shuttingDown = false;
 
   pi.on("session_start", async (event, ctx) => {
     if (shuttingDown || !shouldAutoplay(event.reason, ctx.mode, true)) return;
 
-    let config: IntroConfig;
+    let config: VideoTuiConfig;
     try {
-      config = await loadIntroConfig(ctx.cwd, ctx.isProjectTrusted());
+      config = await loadVideoTuiConfig(ctx.cwd, ctx.isProjectTrusted());
     } catch (error) {
       if (!shuttingDown) {
-        ctx.ui.notify(`pi-video-intro config error: ${errorMessage(error)}`, "error");
+        ctx.ui.notify(`pi-video-tui config error: ${errorMessage(error)}`, "error");
       }
       return;
     }
@@ -40,11 +40,11 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
       await assertFile(config.videoPath, "video", fsConstants.R_OK);
       await assertFile(
         binaryPath,
-        "native sidecar (run `npm run build:native` in pi-video-intro)",
+        "native sidecar (run `npm run build:native` in pi-video-tui)",
         process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK,
       );
     } catch (error) {
-      if (!shuttingDown) ctx.ui.notify(`pi-video-intro: ${errorMessage(error)}`, "error");
+      if (!shuttingDown) ctx.ui.notify(`pi-video-tui: ${errorMessage(error)}`, "error");
       return;
     }
     if (shuttingDown) return;
@@ -81,7 +81,7 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
               }
             })()
               .catch((error) => {
-                ctx.ui.notify(`pi-video-intro cleanup failed: ${errorMessage(error)}`, "error");
+                ctx.ui.notify(`pi-video-tui cleanup failed: ${errorMessage(error)}`, "error");
               })
               .finally(() => {
                 if (activePlayback === playback) activePlayback = undefined;
@@ -103,7 +103,7 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
               onFrame: () => tui.requestRender(),
               onEnd: () => void close(),
               onError: (error) => {
-                ctx.ui.notify(`pi-video-intro playback failed: ${error.message}`, "error");
+                ctx.ui.notify(`pi-video-tui playback failed: ${error.message}`, "error");
                 void close();
               },
             },
@@ -126,7 +126,7 @@ export default function videoIntroExtension(pi: ExtensionAPI): void {
       const playback = activePlayback;
       activePlayback = undefined;
       await playback?.close();
-      ctx.ui.notify(`pi-video-intro setup failed: ${errorMessage(error)}`, "error");
+      ctx.ui.notify(`pi-video-tui setup failed: ${errorMessage(error)}`, "error");
     }
   });
 

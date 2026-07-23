@@ -1,4 +1,4 @@
-use pi_video_intro_native::protocol::LatestFrameWriter;
+use pi_video_tui_native::protocol::LatestFrameWriter;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 use std::thread;

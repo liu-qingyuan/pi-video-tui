@@ -11,9 +11,9 @@ const result = spawnSync(
 
 if (result.error) {
   const detail = result.error.code === "ENOENT"
-    ? "Cargo was not found. Install Rust, mpv, and pkg-config before installing pi-video-intro."
+    ? "Cargo was not found. Install Rust, mpv, and pkg-config before installing pi-video-tui."
     : result.error.message;
-  console.error(`pi-video-intro native build failed: ${detail}`);
+  console.error(`pi-video-tui native build failed: ${detail}`);
   process.exit(1);
 }
 

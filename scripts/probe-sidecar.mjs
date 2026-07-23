@@ -4,8 +4,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const binary = process.env.PI_VIDEO_INTRO_NATIVE ?? join(root, "native", "target", "release", "pi-video-intro-native");
+const binary = process.env.PI_VIDEO_TUI_NATIVE
+  ?? process.env.PI_VIDEO_INTRO_NATIVE
+  ?? join(root, "native", "target", "release", "pi-video-tui-native");
 const video = process.argv.slice(2).find((argument) => !argument.startsWith("--"))
+  ?? process.env.PI_VIDEO_TUI_VIDEO
   ?? process.env.PI_VIDEO_INTRO_VIDEO
   ?? "/Users/liuqingyuan/Downloads/五条悟视频.mp4";
 const noAudio = process.argv.includes("--no-audio");

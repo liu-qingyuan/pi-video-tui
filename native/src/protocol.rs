@@ -155,7 +155,7 @@ impl LatestFrameWriter {
         });
         let worker_shared = Arc::clone(&shared);
         let worker = thread::Builder::new()
-            .name("pi-video-intro-output".to_owned())
+            .name("pi-video-tui-output".to_owned())
             .spawn(move || output_loop(ProtocolWriter::new(output), worker_shared))?;
         Ok(Self {
             shared,

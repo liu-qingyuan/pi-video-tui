@@ -228,7 +228,7 @@ impl MpvPlayer {
             ("pause", "yes"),
             ("keep-open", "no"),
             ("force-window", "no"),
-            ("audio-client-name", "pi-video-intro"),
+            ("audio-client-name", "pi-video-tui"),
         ] {
             player.set_option(name, value)?;
         }
@@ -276,7 +276,7 @@ impl MpvPlayer {
         let worker_stop = Arc::clone(&player.event_stop);
         player.event_thread = Some(
             thread::Builder::new()
-                .name("pi-video-intro-mpv-events".to_owned())
+                .name("pi-video-tui-mpv-events".to_owned())
                 .spawn(move || event_loop(event_handle, event_sender, worker_stop))
                 .map_err(|error| MpvError(format!("failed to start mpv event thread: {error}")))?,
         );

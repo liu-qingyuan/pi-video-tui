@@ -1,4 +1,4 @@
-use pi_video_intro_native::renderer::FrameRateGate;
+use pi_video_tui_native::renderer::FrameRateGate;
 
 #[test]
 fn thirty_fps_source_emits_every_other_frame_at_fifteen_fps() {

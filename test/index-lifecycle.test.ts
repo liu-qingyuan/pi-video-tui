@@ -12,7 +12,7 @@ const configMocks = vi.hoisted(() => {
   };
   return {
     config,
-    loadIntroConfig: vi.fn(),
+    loadVideoTuiConfig: vi.fn(),
   };
 });
 
@@ -36,7 +36,7 @@ const nativeMocks = vi.hoisted(() => {
 });
 
 vi.mock("../src/config.ts", () => ({
-  loadIntroConfig: configMocks.loadIntroConfig,
+  loadVideoTuiConfig: configMocks.loadVideoTuiConfig,
 }));
 
 vi.mock("../src/native-client.ts", () => ({
@@ -45,7 +45,7 @@ vi.mock("../src/native-client.ts", () => ({
 }));
 
 import type { Component } from "@earendil-works/pi-tui";
-import videoIntroExtension from "../src/index.ts";
+import videoTuiExtension from "../src/index.ts";
 
 type Handler = (...args: any[]) => Promise<void>;
 type TestTui = {
@@ -59,7 +59,7 @@ function createHarness() {
   const pi = {
     on: vi.fn((event: string, handler: Handler) => handlers.set(event, handler)),
   };
-  videoIntroExtension(pi as never);
+  videoTuiExtension(pi as never);
 
   const unsubscribe = vi.fn();
   const tui: TestTui = {
@@ -112,11 +112,11 @@ function createHarness() {
   };
 }
 
-describe("video intro lifecycle", () => {
+describe("video TUI lifecycle", () => {
   beforeEach(() => {
     nativeMocks.instances.length = 0;
-    configMocks.loadIntroConfig.mockReset();
-    configMocks.loadIntroConfig.mockResolvedValue(configMocks.config);
+    configMocks.loadVideoTuiConfig.mockReset();
+    configMocks.loadVideoTuiConfig.mockResolvedValue(configMocks.config);
   });
 
   it("mounts a responsive widget above the editor without blocking Pi input", async () => {
@@ -127,7 +127,7 @@ describe("video intro lifecycle", () => {
     ).resolves.toBeUndefined();
 
     expect(harness.setWidget).toHaveBeenCalledWith(
-      "pi-video-intro",
+      "pi-video-tui",
       expect.any(Function),
       { placement: "aboveEditor" },
     );
@@ -153,12 +153,12 @@ describe("video intro lifecycle", () => {
     await vi.waitFor(() => expect(nativeMocks.instances[0]?.dispose).toHaveBeenCalledOnce());
     expect(nativeMocks.instances[0]?.stop).toHaveBeenCalledOnce();
     expect(harness.unsubscribe).toHaveBeenCalledOnce();
-    expect(harness.setWidget).toHaveBeenLastCalledWith("pi-video-intro", undefined);
+    expect(harness.setWidget).toHaveBeenLastCalledWith("pi-video-tui", undefined);
   });
 
   it("does not mount after shutdown wins a configuration-load race", async () => {
     let resolveConfig!: (config: typeof configMocks.config) => void;
-    configMocks.loadIntroConfig.mockImplementationOnce(
+    configMocks.loadVideoTuiConfig.mockImplementationOnce(
       () => new Promise((resolve) => {
         resolveConfig = resolve;
       }),
@@ -169,7 +169,7 @@ describe("video intro lifecycle", () => {
       { reason: "startup" },
       harness.ctx,
     );
-    await vi.waitFor(() => expect(configMocks.loadIntroConfig).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(configMocks.loadVideoTuiConfig).toHaveBeenCalledOnce());
     await harness.handlers.get("session_shutdown")?.();
     resolveConfig(configMocks.config);
     await startup;

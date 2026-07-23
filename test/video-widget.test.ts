@@ -1,10 +1,10 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
-import type { IntroConfig } from "../src/config.ts";
+import type { VideoTuiConfig } from "../src/config.ts";
 import type { VideoFrame } from "../src/frame-buffer.ts";
 import { VideoWidget } from "../src/video-widget.ts";
 
-const config: IntroConfig = {
+const config: VideoTuiConfig = {
   enabled: true,
   videoPath: "/tmp/video.mp4",
   fps: 15,

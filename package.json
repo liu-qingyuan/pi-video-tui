@@ -1,12 +1,13 @@
 {
-  "name": "pi-video-intro",
+  "name": "pi-video-tui",
   "version": "0.1.0",
-  "description": "Play a responsive libmpv video with audio above the Pi TUI editor at startup.",
+  "description": "Play synchronized video and audio inline in the Pi coding agent TUI.",
   "type": "module",
   "license": "MIT",
   "keywords": [
     "pi-package",
     "pi-extension",
+    "pi-tui",
     "libmpv",
     "terminal-video"
   ],

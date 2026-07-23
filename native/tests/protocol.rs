@@ -1,4 +1,4 @@
-use pi_video_intro_native::protocol::{
+use pi_video_tui_native::protocol::{
     HEADER_LEN, MessageHeader, MessageKind, parse_control_command,
 };
 

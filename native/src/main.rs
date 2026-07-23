@@ -1,6 +1,6 @@
-use pi_video_intro_native::mpv::{MpvPlayer, NextFrameKind, PlayerEvent};
-use pi_video_intro_native::protocol::{ControlCommand, LatestFrameWriter, parse_control_command};
-use pi_video_intro_native::renderer::{FrameRateGate, Rgb0Surface, SurfaceError, SurfaceSize};
+use pi_video_tui_native::mpv::{MpvPlayer, NextFrameKind, PlayerEvent};
+use pi_video_tui_native::protocol::{ControlCommand, LatestFrameWriter, parse_control_command};
+use pi_video_tui_native::renderer::{FrameRateGate, Rgb0Surface, SurfaceError, SurfaceSize};
 use std::env;
 use std::error::Error;
 use std::io::{self, BufRead};
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
         },
         Err(error) => {
             let message = error.to_string();
-            eprintln!("pi-video-intro-native: {message}");
+            eprintln!("pi-video-tui-native: {message}");
             let _ = writer.finish_error(&message);
             ExitCode::FAILURE
         }
@@ -340,5 +340,5 @@ fn parse_value<T: std::str::FromStr>(
 }
 
 fn usage() -> &'static str {
-    "Usage: pi-video-intro-native --video <path> [--width 80] [--height 40] [--fps 15] [--volume 100] [--no-audio] [--max-frames N]"
+    "Usage: pi-video-tui-native --video <path> [--width 80] [--height 40] [--fps 15] [--volume 100] [--no-audio] [--max-frames N]"
 }

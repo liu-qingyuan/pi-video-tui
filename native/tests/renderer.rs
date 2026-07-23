@@ -1,4 +1,4 @@
-use pi_video_intro_native::renderer::{Rgb0Surface, SurfaceSize};
+use pi_video_tui_native::renderer::{Rgb0Surface, SurfaceSize};
 
 #[test]
 fn rgb0_surface_aligns_its_pointer_and_every_row_to_64_bytes() {

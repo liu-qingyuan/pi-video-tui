@@ -1,6 +1,6 @@
-# pi-video-intro
+# pi-video-tui
 
-Pi Coding Agent 启动扩展：使用 Rust sidecar 和 libmpv，在 Pi TUI 输入框正上方的原生 Widget 内播放视频，并由同一个 libmpv 实例输出系统音频。
+Pi Coding Agent TUI 视频扩展：使用 Rust sidecar 和 libmpv，在输入框正上方的原生 Widget 内播放视频，并由同一个 libmpv 实例输出系统音频。当前版本在初始 TUI session 启动时自动播放。
 
 ```text
 video file -> libmpv -> CoreAudio
@@ -49,7 +49,7 @@ rg 'MPV_RENDER_API_TYPE_SW' "$(brew --prefix mpv)/include/mpv/render.h"
 ## 构建
 
 ```bash
-cd /Users/liuqingyuan/work/pi-video-intro
+cd /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 npm install              # postinstall 会构建 native sidecar
 npm run build:native     # 可显式重建
 npm run verify
@@ -62,14 +62,14 @@ npm run verify
 不修改 Pi 配置的直接测试：
 
 ```bash
-cd /Users/liuqingyuan/work/pi-video-intro
+cd /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 pi --no-extensions -e ./src/index.ts
 ```
 
 作为本地 Pi package 安装：
 
 ```bash
-pi install /Users/liuqingyuan/work/pi-video-intro
+pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 ```
 
 重启 Pi 后，扩展会在初始 TUI session 中自动播放。开发时修改扩展后可使用 `/reload`，但 `reload` 明确不会再次自动播放。
@@ -79,16 +79,16 @@ pi install /Users/liuqingyuan/work/pi-video-intro
 用户级配置：
 
 ```text
-~/.pi/agent/pi-video-intro.json
+~/.pi/agent/pi-video-tui.json
 ```
 
 受信任项目可覆盖：
 
 ```text
-<project>/.pi/pi-video-intro.json
+<project>/.pi/pi-video-tui.json
 ```
 
-后加载的层覆盖先加载的层：默认值、用户级 JSON、项目 JSON、环境变量。
+后加载的层覆盖先加载的层：默认值、用户级 JSON、项目 JSON、环境变量。同一目录同时存在新旧配置文件时，`pi-video-tui.json` 优先。旧 `pi-video-intro.json` 仍会读取以兼容迁移。
 
 ```json
 {
@@ -98,7 +98,7 @@ pi install /Users/liuqingyuan/work/pi-video-intro
   "maxWidth": null,
   "maxRows": null,
   "volume": 100,
-  "nativeBinary": "/optional/custom/pi-video-intro-native"
+  "nativeBinary": "/optional/custom/pi-video-tui-native"
 }
 ```
 
@@ -117,10 +117,12 @@ pi install /Users/liuqingyuan/work/pi-video-intro
 环境覆盖：
 
 ```bash
-export PI_VIDEO_INTRO_VIDEO=/path/to/video.mp4
-export PI_VIDEO_INTRO_NATIVE=/path/to/pi-video-intro-native
-export PI_VIDEO_INTRO_DISABLED=1
+export PI_VIDEO_TUI_VIDEO=/path/to/video.mp4
+export PI_VIDEO_TUI_NATIVE=/path/to/pi-video-tui-native
+export PI_VIDEO_TUI_DISABLED=1
 ```
+
+旧 `PI_VIDEO_INTRO_VIDEO`、`PI_VIDEO_INTRO_NATIVE`、`PI_VIDEO_INTRO_DISABLED` 仍兼容；新变量与旧变量同时存在时使用新变量。
 
 ## 可行性探针
 

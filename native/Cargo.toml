@@ -1,16 +1,16 @@
 [package]
-name = "pi-video-intro-native"
+name = "pi-video-tui-native"
 version = "0.1.0"
 edition = "2024"
 build = "build.rs"
 license = "MIT"
 
 [lib]
-name = "pi_video_intro_native"
+name = "pi_video_tui_native"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pi-video-intro-native"
+name = "pi-video-tui-native"
 path = "src/main.rs"
 
 [profile.release]

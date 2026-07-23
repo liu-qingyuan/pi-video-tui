@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export interface IntroConfig {
+export interface VideoTuiConfig {
   enabled: boolean;
   videoPath: string;
   fps: number;
@@ -13,7 +13,7 @@ export interface IntroConfig {
   nativeBinary: string | undefined;
 }
 
-export const DEFAULT_CONFIG: Readonly<IntroConfig> = Object.freeze({
+export const DEFAULT_CONFIG: Readonly<VideoTuiConfig> = Object.freeze({
   enabled: true,
   videoPath: "/Users/liuqingyuan/Downloads/五条悟视频.mp4",
   fps: 15,
@@ -23,7 +23,10 @@ export const DEFAULT_CONFIG: Readonly<IntroConfig> = Object.freeze({
   nativeBinary: undefined,
 });
 
-const CONFIG_KEYS = new Set<keyof IntroConfig>([
+const CONFIG_FILE_NAME = "pi-video-tui.json";
+const LEGACY_CONFIG_FILE_NAME = "pi-video-intro.json";
+
+const CONFIG_KEYS = new Set<keyof VideoTuiConfig>([
   "enabled",
   "videoPath",
   "fps",
@@ -33,33 +36,41 @@ const CONFIG_KEYS = new Set<keyof IntroConfig>([
   "nativeBinary",
 ]);
 
-export async function loadIntroConfig(cwd: string, projectTrusted: boolean): Promise<IntroConfig> {
+export async function loadVideoTuiConfig(
+  cwd: string,
+  projectTrusted: boolean,
+): Promise<VideoTuiConfig> {
   const globalDirectory = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
   const layers: unknown[] = [
-    await readConfigFile(join(globalDirectory, "pi-video-intro.json")),
+    await readConfigFile(join(globalDirectory, LEGACY_CONFIG_FILE_NAME)),
+    await readConfigFile(join(globalDirectory, CONFIG_FILE_NAME)),
   ];
 
   if (projectTrusted) {
-    layers.push(await readConfigFile(join(cwd, CONFIG_DIR_NAME, "pi-video-intro.json")));
+    const projectDirectory = join(cwd, CONFIG_DIR_NAME);
+    layers.push(
+      await readConfigFile(join(projectDirectory, LEGACY_CONFIG_FILE_NAME)),
+      await readConfigFile(join(projectDirectory, CONFIG_FILE_NAME)),
+    );
   }
   layers.push(environmentConfig());
 
-  return resolveIntroConfig(...layers);
+  return resolveVideoTuiConfig(...layers);
 }
 
-export function resolveIntroConfig(...layers: unknown[]): IntroConfig {
-  const merged: IntroConfig = { ...DEFAULT_CONFIG };
+export function resolveVideoTuiConfig(...layers: unknown[]): VideoTuiConfig {
+  const merged: VideoTuiConfig = { ...DEFAULT_CONFIG };
   for (const layer of layers) {
     if (layer === undefined) continue;
-    if (!isRecord(layer)) throw new Error("pi-video-intro config must be a JSON object");
+    if (!isRecord(layer)) throw new Error("pi-video-tui config must be a JSON object");
 
     for (const [key, value] of Object.entries(layer)) {
       if (key === "minRows") {
         integerInRange(value, "minRows", 1, 512);
         continue;
       }
-      if (!CONFIG_KEYS.has(key as keyof IntroConfig)) {
-        throw new Error(`Unknown pi-video-intro config key: ${key}`);
+      if (!CONFIG_KEYS.has(key as keyof VideoTuiConfig)) {
+        throw new Error(`Unknown pi-video-tui config key: ${key}`);
       }
       (merged as unknown as Record<string, unknown>)[key] = value;
     }
@@ -85,17 +96,21 @@ async function readConfigFile(path: string): Promise<unknown> {
   }
 }
 
-function environmentConfig(): Partial<IntroConfig> {
-  const layer: Partial<IntroConfig> = {};
-  if (process.env.PI_VIDEO_INTRO_VIDEO) layer.videoPath = process.env.PI_VIDEO_INTRO_VIDEO;
-  if (process.env.PI_VIDEO_INTRO_NATIVE) layer.nativeBinary = process.env.PI_VIDEO_INTRO_NATIVE;
-  if (process.env.PI_VIDEO_INTRO_DISABLED !== undefined) {
-    layer.enabled = !["1", "true", "yes"].includes(process.env.PI_VIDEO_INTRO_DISABLED.toLowerCase());
+function environmentConfig(): Partial<VideoTuiConfig> {
+  const layer: Partial<VideoTuiConfig> = {};
+  const videoPath = process.env.PI_VIDEO_TUI_VIDEO ?? process.env.PI_VIDEO_INTRO_VIDEO;
+  const nativeBinary = process.env.PI_VIDEO_TUI_NATIVE ?? process.env.PI_VIDEO_INTRO_NATIVE;
+  const disabled = process.env.PI_VIDEO_TUI_DISABLED ?? process.env.PI_VIDEO_INTRO_DISABLED;
+
+  if (videoPath) layer.videoPath = videoPath;
+  if (nativeBinary) layer.nativeBinary = nativeBinary;
+  if (disabled !== undefined) {
+    layer.enabled = !["1", "true", "yes"].includes(disabled.toLowerCase());
   }
   return layer;
 }
 
-function validateConfig(config: IntroConfig): void {
+function validateConfig(config: VideoTuiConfig): void {
   if (typeof config.enabled !== "boolean") throw new Error("enabled must be a boolean");
   if (typeof config.videoPath !== "string" || config.videoPath.length === 0) {
     throw new Error("videoPath must be a non-empty string");

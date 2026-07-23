@@ -1,5 +1,5 @@
 import type { Component } from "@earendil-works/pi-tui";
-import type { IntroConfig } from "./config.ts";
+import type { VideoTuiConfig } from "./config.ts";
 import type { VideoFrame } from "./frame-buffer.ts";
 import { renderHalfBlock } from "./half-block-renderer.ts";
 import { shouldDismissVideo } from "./input-controller.ts";
@@ -21,7 +21,7 @@ export interface VideoRenderBox {
 
 export class VideoWidget implements Component {
   private readonly source: VideoFrameSource;
-  private readonly config: IntroConfig;
+  private readonly config: VideoTuiConfig;
   private readonly onClose: () => void;
   private readonly availableRows: (width: number) => number;
   private lastRequestedBox: string | undefined;
@@ -29,7 +29,7 @@ export class VideoWidget implements Component {
 
   constructor(
     source: VideoFrameSource,
-    config: IntroConfig,
+    config: VideoTuiConfig,
     onClose: () => void,
     availableRows: (width: number) => number,
   ) {
@@ -82,7 +82,7 @@ export class VideoWidget implements Component {
 
 export function computeVideoRenderBox(
   width: number,
-  config: IntroConfig,
+  config: VideoTuiConfig,
   availableRows: number,
 ): VideoRenderBox {
   const availableColumns = Math.max(1, Math.floor(width));

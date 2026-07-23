@@ -54,7 +54,7 @@ sequenceDiagram
     actor User as 用户
     participant Pi as Pi runtime
     participant Editor as Pi editor
-    participant Ext as VideoIntroExtension
+    participant Ext as VideoTuiExtension
     participant UI as aboveEditor Widget
     participant Client as NativeClient
     participant Native as Rust render thread
@@ -145,11 +145,11 @@ classDiagram
 
 ```mermaid
 classDiagram
-    class VideoIntroExtension {
+    class VideoTuiExtension {
         +onSessionStart(event, context)
         +onSessionShutdown()
     }
-    class IntroConfig {
+    class VideoTuiConfig {
         +videoPath: string
         +fps: number
         +maxWidth: number or null
@@ -194,8 +194,8 @@ classDiagram
         +renderRgb0(surface)
         +shutdown()
     }
-    VideoIntroExtension --> IntroConfig
-    VideoIntroExtension --> VideoWidget
+    VideoTuiExtension --> VideoTuiConfig
+    VideoTuiExtension --> VideoWidget
     VideoWidget --> NativeClient
     VideoWidget --> HalfBlockRenderer
     NativeClient --> FrameParser

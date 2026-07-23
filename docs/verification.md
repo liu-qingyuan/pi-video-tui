@@ -1,11 +1,11 @@
 # Verification evidence
 
-验证日期：2026-07-22。
+验证日期：2026-07-23。
 
 ## Automated suites
 
 ```text
-TypeScript: 8 files, 21 tests passed
+TypeScript: 8 files, 23 tests passed
 Rust: 11 tests passed (protocol validation, aligned renderer, native autofit, render-frame classification, rotation filtering, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -18,7 +18,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - fragmented PIV1 message parsing；
 - `rgb0` stride padding；
 - true-color half-block mapping；
-- config layering, legacy `minRows` migration, and validation；
+- config layering, legacy `pi-video-intro.json` / `PI_VIDEO_INTRO_*` / `minRows` migration, and validation；
 - latest-frame replacement and resize deduplication；
 - render-box Widget Interface, zero-row startup, arbitrary FRAME geometry, cached-frame resize reuse, stale-frame rejection, and dismissal；
 - startup-only lifecycle gate；
@@ -52,7 +52,7 @@ exit: 0
 使用 pseudo-terminal 启动真实 Pi 0.81.1：
 
 ```bash
-PI_TUI_WRITE_LOG=/tmp/pi-video-intro-tui.log \
+PI_TUI_WRITE_LOG=/tmp/pi-video-tui-tui.log \
 PI_OFFLINE=1 \
 pi --offline --no-extensions -e ./src/index.ts
 ```
@@ -70,7 +70,7 @@ half-block characters: 201,840
 24-bit color sequences: 404,683
 alternate-screen enter sequences: 0
 playback/config/protocol errors: 0
-remaining pi-video-intro-native processes: 0
+remaining pi-video-tui-native processes: 0
 ```
 
 另在视频播放中对空 editor 发送 Ctrl+D，Pi 通过 `session_shutdown` 正常退出且 sidecar 已释放。播放期间提交 `/reload` 也会移除旧 Widget 并将 sidecar 降到 0；新 session 的 reason 为 `reload`，不会重复播放。
@@ -91,7 +91,7 @@ Ghostty 1.3.1 的 DEC 2026 incremental-update 压力循环并行播放 8 个时�
 
 ## Package discovery and failure recovery
 
-使用隔离的 `PI_CODING_AGENT_DIR` 执行 `pi install /Users/liuqingyuan/work/pi-video-intro` 后，不传 `-e` 启动 Pi。package manifest 自动发现扩展并正常渲染视频，退出码 0，错误数 0，残留 sidecar 数 0。
+使用隔离的 `PI_CODING_AGENT_DIR` 执行 `pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui` 后，不传 `-e` 启动 Pi。package manifest 自动发现扩展并正常渲染视频，退出码 0，错误数 0，残留 sidecar 数 0。
 
 另将约 30 KB tarball 安装到全新 production npm 项目。tarball 中 `target/` 文件数为 0，`postinstall` 从随包 Rust 源码成功生成可执行 sidecar，并链接 `/opt/homebrew/opt/mpv/lib/libmpv.2.dylib`。
 
@@ -110,5 +110,5 @@ EOF_WIDGET_MARKER accepted by Pi editor: true
 half-block characters: 1,843,800
 alternate-screen enter sequences: 0
 playback/config/protocol errors: 0
-remaining pi-video-intro-native processes: 0
+remaining pi-video-tui-native processes: 0
 ```

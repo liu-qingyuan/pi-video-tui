@@ -211,7 +211,7 @@ export function resolveNativeBinary(configuredPath?: string): string {
   if (configuredPath) return resolve(configuredPath);
 
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const executable = process.platform === "win32" ? "pi-video-intro-native.exe" : "pi-video-intro-native";
+  const executable = process.platform === "win32" ? "pi-video-tui-native.exe" : "pi-video-tui-native";
   const prebuilt = join(packageRoot, "native", "bin", `${process.platform}-${process.arch}`, executable);
   if (existsSync(prebuilt)) return prebuilt;
   return join(packageRoot, "native", "target", "release", executable);
