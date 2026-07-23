@@ -1,7 +1,7 @@
 {
   "name": "pi-video-tui",
-  "version": "0.2.0",
-  "description": "Play synchronized video and audio inline in the Pi coding agent TUI.",
+  "version": "0.2.1",
+  "description": "Inline synchronized video and audio in Pi's native TUI Widget. 在 Pi 原生 TUI Widget 中内联播放同步音视频。",
   "type": "module",
   "license": "MIT",
   "repository": {
