@@ -21,11 +21,11 @@ video file -> libmpv -> CoreAudio
 - 只监听 `session_start` 的 `startup` 原因；挂载后立即返回，`reload/new/resume/fork` 不重播。
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
 - Widget 只提供可用 render box；native Module 使用 libmpv 的 post-filter display size，在 box 内按源视频比例做最大内接。支持横屏、竖屏、方形、超宽屏、非方形像素和常见的 container rotation metadata。
-- 终端 resize 或 editor 折行/增行时重新 autofit 并水平居中；帧率为 15 FPS。
+- Widget 从真实终端高度中为 active conversation 尾部保留 `ceil(rows / 8)` 行，再把剩余最大 render box 交给 native；终端 resize 或 editor 折行/增行时重新 autofit 并水平居中，帧率为 15 FPS。
 - 显式启用 mpv `keepaspect=yes` 作为保护，正常 autofit surface 不再产生整像素黑边。
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
-- Widget 使用 `placement: "aboveEditor"`，始终位于输入框上方且不抢焦点：普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过；EOF 后自动消失。
+- Widget 使用 `placement: "aboveEditor"`，布局顺序为 `conversation -> video -> editor -> footer`。conversation 的流式尾部保持在 viewport 内，避免每个 token 触发整屏重画；Widget 不抢焦点，普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过，EOF 后自动消失。
 - Ghostty 播放期间禁用 DEC 2026 incremental sync，并省略全宽视频行前多余的 `CSI 2K`，规避 Ghostty 1.3.1 的横线/渐进式显示损坏；结束后恢复原 terminal writer。
 - shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
 - render loop 只调用 `mpv_render_*` 和 libmpv 明确标注 render-thread-safe 的 `mpv_command_async`；property 查询与 `mpv_wait_event` 在专用 event thread。

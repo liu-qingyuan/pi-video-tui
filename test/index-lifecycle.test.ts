@@ -133,16 +133,16 @@ describe("video TUI lifecycle", () => {
     );
 
     harness.getWidget()?.render(120);
-    expect(nativeMocks.instances[0]?.start).toHaveBeenCalledWith(120, 66);
+    expect(nativeMocks.instances[0]?.start).toHaveBeenCalledWith(120, 56);
 
     harness.setEditorText(Array(10).fill("line").join("\n"));
     harness.getWidget()?.render(120);
-    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(120, 48);
+    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(120, 38);
 
     harness.setEditorText("");
     harness.tui.terminal.rows = 50;
     harness.getWidget()?.render(160);
-    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(160, 86);
+    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(160, 72);
 
     const inputListener = harness.getInputListener();
     expect(inputListener?.("q")).toBeUndefined();

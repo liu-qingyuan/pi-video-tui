@@ -9,6 +9,7 @@ import { VideoWidget } from "./video-widget.ts";
 
 const VIDEO_WIDGET_KEY = "pi-video-tui";
 const FIXED_LAYOUT_ROWS = 6;
+const CONVERSATION_VIEWPORT_DIVISOR = 8;
 const MAX_EDITOR_PADDING_COLUMNS = 6;
 const SYNCHRONIZED_OUTPUT_MARKERS = /\x1b\[\?2026[hl]/g;
 const VIDEO_LINE_ERASE = /\x1b\[2K(?=[^\r\n]*\x1b\[38;2;[^\r\n]*▀)/g;
@@ -174,7 +175,10 @@ export function computeAvailableVideoRows(
   }, 0);
   const maxEditorRows = Math.max(5, Math.floor(rows * 0.3));
   const visibleEditorRows = Math.min(editorContentRows, maxEditorRows);
-  return Math.max(1, rows - FIXED_LAYOUT_ROWS - visibleEditorRows);
+  // Keep the active conversation tail in the viewport so Pi can diff it without
+  // clearing and repainting the video on every streamed line.
+  const conversationRows = Math.ceil(rows / CONVERSATION_VIEWPORT_DIVISOR);
+  return Math.max(1, rows - FIXED_LAYOUT_ROWS - visibleEditorRows - conversationRows);
 }
 
 async function assertFile(path: string, description: string, mode: number): Promise<void> {

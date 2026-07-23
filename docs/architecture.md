@@ -210,7 +210,7 @@ classDiagram
 
 mpv 的原生窗口先取视频 display size，乘以 `window-scale`，再应用 `autofit` 限制（[`win_state.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/win_state.c#L88-L128)）。`autofit` 在目标 box 与视频宽高比不一致时缩小一边，不改变宽高比（[`win_state.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/win_state.c#L38-L65)）。在给定 fullscreen/window surface 后，`keepaspect` 根据 surface 和源视频计算目标矩形及边距（[`aspect.c`](https://github.com/mpv-player/mpv/blob/94335ab87ab225ca3e36e0faeac831639d3e1d4e/video/out/aspect.c#L130-L186)）。
 
-libmpv Software Render API 不创建 OS 窗口。Pi Widget 把 editor 上方可用区域作为 render box；native Module 使用稳定后的 `video-out-params/dw/dh` 在 box 内最大内接并创建输出 surface。这对应 mpv 的 autofit 规则；`maxWidth`/`maxRows` 是可选 box 上限。
+libmpv Software Render API 不创建 OS 窗口。Pi Widget 从终端高度中扣除固定 UI、可见 editor 和 `ceil(rows / 8)` 的 active conversation 预算，把剩余区域作为最大 render box；native Module 使用稳定后的 `video-out-params/dw/dh` 在 box 内最大内接并创建输出 surface。这对应 mpv 的 autofit 规则；`maxWidth`/`maxRows` 是可选 box 上限。
 
 ## 固定设计决策
 
@@ -218,9 +218,9 @@ libmpv Software Render API 不创建 OS 窗口。Pi Widget 把 editor 上方可�
 2. sidecar 按 libmpv 源 FPS 和配置目标 FPS 维护帧预算；每个更新执行 emit 或 skip，不排队补发。
 3. IPC 的 stdout 只承载带长度前缀的 `PIV1` 二进制消息；日志只写 stderr。
 4. framebuffer 使用 `rgb0`，每行 stride 向 64 字节对齐；surface 高度为偶数，以便一行终端 cell 表示两个像素行。
-5. Widget 只计算 render box；native Module 解释 libmpv display size、执行 autofit，并通过 READY/FRAME geometry 返回结果。
+5. Widget 只计算包含 responsive conversation 预算的最大 render box；native Module 解释 libmpv display size、执行 autofit，并通过 READY/FRAME geometry 返回结果。
 6. libmpv 初始 paused；event thread 在同一个 handle 内实体化可观察到的 container rotation filter，并以 rotation `COMMAND_REPLY` 作为完成 barrier；authoritative geometry 建立前不消费 render update；surface 就绪后通过 render-thread-safe `mpv_command_async` unpause，第一个 `PRESENT` 发布一次，后续 redraw/repeat 不作为媒体帧发布。render loop 不等待普通 libmpv 调用；`keepaspect=yes` 继续作为整数取整保护。
 7. 只有 `session_start.reason === "startup"` 才自动播放；挂载后 handler 立即返回，`reload/new/resume/fork` 不重复播放。
-8. Widget 使用 `placement: "aboveEditor"`；普通输入留给 Pi，只有 Escape/Ctrl+C 被 listener 消费。
+8. Widget 使用 `placement: "aboveEditor"`，顺序保持为 `conversation -> video -> editor -> footer`；`ceil(rows / 8)` 的 conversation 尾部留在 viewport 内，使输入、Enter 和流式输出只触发局部 diff。普通输入留给 Pi，只有 Escape/Ctrl+C 被 listener 消费。
 9. Ghostty 播放期间移除 DEC 2026 sync 标记和全宽视频行前的冗余 `CSI 2K`，结束后恢复原 writer。
 10. 播放结束后先停止 event thread，再释放 render context、销毁 mpv handle；output thread 最后刷出 END 并退出。

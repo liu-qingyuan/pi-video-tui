@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 8 files, 23 tests passed
+TypeScript: 9 files, 24 tests passed
 Rust: 11 tests passed (protocol validation, aligned renderer, native autofit, render-frame classification, rotation filtering, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -27,7 +27,8 @@ npm audit --omit=dev: 0 vulnerabilities
 - slow-pipe latest-frame replacement；
 - stdin `EPIPE` handling and exact first Widget size；
 - Escape/Ctrl+C-only dismissal and character-key passthrough；
-- `aboveEditor` Widget placement, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race。
+- `aboveEditor` Widget placement, responsive conversation viewport budgeting, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race；
+- real Pi TUI differential rendering: simultaneous conversation/video updates remain incremental and do not emit a full-screen clear。
 
 ## Native media probe
 
@@ -75,17 +76,21 @@ remaining pi-video-tui-native processes: 0
 
 另在视频播放中对空 editor 发送 Ctrl+D，Pi 通过 `session_shutdown` 正常退出且 sidecar 已释放。播放期间提交 `/reload` 也会移除旧 Widget 并将 sidecar 降到 0；新 session 的 reason 为 `reload`，不会重复播放。
 
-16:9 位置与 resize 另用固定尺寸 pseudo-terminal 验证：120×40 时视频为 117×33，居中在第 2–118 列、editor 输入占第 37 行；窗口改为 160×50 后，视频自动变为 152×43，居中在第 5–156 列、editor 输入占第 47 行。两次视频末行都严格位于 editor 上方。在 120×40 中把 editor 从 1 行扩展到 10 行时，视频从 33 行自动缩到 24 行，`line-1` 到 `line-10` 均可见。
+本次回归使用本地确定性 provider 在真实 Pi 0.81.1 PTY 中持续发送 120 个 assistant token，同时输入普通字符、`q` 和 Enter。修复前 `120×40` 的 84 个相关快照保持 `conversation -> video -> editor`，视频屏幕位置和 native box 均未变化，但 conversation 位于 viewport 之外，产生 119 次 `CSI 2J/H/3J` 整屏 clear。加入 responsive conversation 预算后，181 个相关快照中视频固定在屏幕第 7 行，28 行全部可见，得到 70 个不同帧、0 次整屏 clear、0 条 resize；Escape 后 Widget 与 sidecar 均移除。
 
-任意比例 fixtures 在 160×50 TUI 中得到：4:3 `114×86`、9:16 `48×86`、21:9 `158×68`、container-metadata-rotated 3:4 `64×86`，全部水平居中。另验证 1:1 `86×86`、SAR 16:15 的 720×576 素材输出 4:3 `114×86`，以及同一 SAR 素材叠加 container rotation 后在 80×40 box 输出 3:4 `30×40`。每类检查 10 个纯白 framebuffer，四边最小亮度均为 255，确认没有 letterbox；90/180/270° 四色象限的方向均正确；180° `--max-frames 1` 首帧重复 100 次均已是正确方向，验证 unpause 不会越过异步 rotation command barrier。尝试扩大 21:9 surface 到 `159×68` 或 `160×68` 时边缘亮度会降到 0，因此 `158×68` 是当前 half-block 量化下的最大无整像素黑边尺寸。
+固定尺寸 PTY 中，`120×40` 的最大 box 为 `120×56` pixels，16:9 fixture 输出 `99×56`（28 terminal rows）；`160×50` 的最大 box 为 `160×72`，输出 `128×72`（36 rows）。播放中从 `120×40` resize 到 `160×50` 时只发生 1 次预期整屏 redraw 和 1 条 `resize 160 72`，之后 79 个不同帧继续推进。`80×24` 与 `160×50` 的持续输入/流式场景分别保持 14/36 个完整视频行，均为 0 次整屏 clear 和 0 条 resize。
 
-4:3 响应式 TUI 从 120×40 的 `88×66` 调整为 160×50 的 `114×86`；输入 1200 个字符使 editor 扩展后，视频收缩为 `96×72`，字符全部保留。Escape 后所有视频行和 sidecar 均为 0。
+输入额外 500 个字符使 editor 从 1 行增长到 5 行，再按 Enter 提交：每次真实折行及提交恢复共产生恰好 5 条 native resize，整段仍为 0 次整屏 clear，提交后视频回到原屏幕行。Ctrl+C 路径中第一次 Ctrl+C 只关闭视频，editor 内容在 Widget 移除后的快照中仍可见；空 editor Ctrl+D 在约 0.8 秒内完成 stop 和 code 0 teardown。6.016 秒中文路径音视频 fixture 自然 EOF 后同样移除 Widget、保留 editor，且无残留进程。
+
+任意比例 fixtures 继续通过直接 render-box 回归：在 `160×86` box 中得到 4:3 `114×86`、9:16 `48×86`、21:9 `158×68`、container-metadata-rotated 3:4 `64×86`，全部水平居中。另验证 1:1 `86×86`、SAR 16:15 的 720×576 素材输出 4:3 `114×86`，以及同一 SAR 素材叠加 container rotation 后在 80×40 box 输出 3:4 `30×40`。每类检查 10 个纯白 framebuffer，四边最小亮度均为 255，确认没有 letterbox；90/180/270° 四色象限的方向均正确；180° `--max-frames 1` 首帧重复 100 次均已是正确方向，验证 unpause 不会越过异步 rotation command barrier。尝试扩大 21:9 surface 到 `159×68` 或 `160×68` 时边缘亮度会降到 0，因此 `158×68` 是当前 half-block 量化下的最大无整像素黑边尺寸。
 
 libmpv 现在 paused 启动；load、rotation、unpause 使用 render-thread-safe `mpv_command_async`，延迟失败由 event thread 的 `COMMAND_REPLY` 处理。1 秒 10 FPS 的 container-rotation fixture 输出完整 10 帧；另一个 1 秒 10 FPS fixture 连续自然 EOF 100 次均严格输出 10 帧；geometry 前的 update 保持排队；unpause 后第一个 `PRESENT` 发布一次，`NEXT_FRAME_INFO` 再排除后续 `REDRAW/REPEAT`，确认 startup/EOF redraw 不再造成 9/11 帧。修复前 rotation 路径只输出 7 帧。audio-only fixture 以 `media has no playable video track` 明确失败，不再以无 READY/FRAME 的成功 EOF 结束。启动瞬间 stop 连续运行 30 次，最慢 495 ms，残留 sidecar 为 0。
 
 对 `117×66`、`152×86`、`85×48`、`160×90` 四组 framebuffer 各检查 30 帧，四组均没有整像素黑边。另检查完整源视频的 468 帧及 8 个 libmpv 时间分段共 480 帧，均没有孤立黑横线，确认故障发生在 framebuffer 之后。
 
 Ghostty 1.3.1 的 DEC 2026 incremental-update 压力循环并行播放 8 个时间分段，每段抓取 70 个彩色 TUI 快照。修复前检测到 6 条内部黑横线；视频期间移除 sync 标记及视频行前冗余 `CSI 2K` 后为 0。最终用 80.213 秒素材再抓取 160 个彩色 TUI 快照，孤立横线仍为 0，`qINPUT_KEPT` 和 Escape 清理均通过。该行为与 Ghostty 已知的 [DEC 2026 incremental rendering corruption](https://github.com/ghostty-org/ghostty/discussions/11002) 一致。
+
+本次 layout 回归另以 `TERM_PROGRAM=ghostty` 运行真实 Pi PTY：182 个相关快照为 0 次整屏 clear，播放区间内 DEC 2026 marker 和视频行 `CSI 2K` 均为 0；视频关闭后出现 4 个 DEC 2026 marker，证明 terminal writer 已恢复。尝试启动独立 Ghostty Metal 窗口复测时被 macOS 的外部脚本执行确认框拦截，且当前进程没有辅助功能权限，因此没有把该次窗口截图计入新视觉证据。
 
 这些序列来自 Pi renderer 的最终输出。sidecar stdout 被 Node pipe 捕获并只含 PIV1 binary frames，因此该证据区分了“Pi Widget 合成”与“mpv 直接接管终端”。
 

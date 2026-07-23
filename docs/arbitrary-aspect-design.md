@@ -223,7 +223,7 @@ The Widget-facing Interface keeps the same four operations; only their dimension
 - The native playback Module fits that ratio into `maxWidth x maxHeight` and enforces an even framebuffer height for half-block rendering.
 - READY is queued after the first successful render and before its FRAME, so its geometry cannot describe an earlier reconfiguration.
 - FRAME remains self-describing. No `VIDEO_INFO`, aspect option, ffprobe process, pixel inference, or second media handle is introduced.
-- TypeScript applies terminal/editor availability and configured caps only. It never interprets media metadata.
+- TypeScript applies terminal/editor availability, a responsive active-conversation viewport budget, and configured caps only. It never interprets media metadata.
 - libmpv remains paused until stable geometry and the first native surface exist. Render updates stay queued until authoritative geometry exists; the render loop then unpauses and publishes the first `PRESENT` once. After READY, `NEXT_FRAME_INFO` excludes `REDRAW` and `REPEAT` from the media-frame budget. Load and unpause use render-thread-safe `mpv_command_async`; event-thread `COMMAND_REPLY` handling turns delayed failures into playback errors.
 - Before the first frame the Widget occupies zero rows. On resize, NativeClient retains its cached frame and the Widget reuses it only while it still fits the current box.
 - `keepaspect=yes` remains a final rounding guard.

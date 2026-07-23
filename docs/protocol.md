@@ -42,7 +42,7 @@ resize <width> <height>
 stop
 ```
 
-`width`/`height` 表示最大 render box，不是指定 framebuffer；width 至少为 1 pixel，height 至少为 2 pixels，以容纳一行 half-block。首次 box 来自 Pi `Component.render(width)` 的真实 Widget 宽度和 editor 上方可用行数；终端 resize 或 editor 可见折行数变化后发送新 box。native Module 从稳定的 libmpv `video-out-params/dw/dh` 取得 post-filter display size，在 box 内选择偶数高度的最大 surface；READY 和 FRAME header 返回实际 geometry。重复 box 和不改变实际 surface 的 resize 都会去重。
+`width`/`height` 表示最大 render box，不是指定 framebuffer；width 至少为 1 pixel，height 至少为 2 pixels，以容纳一行 half-block。首次 box 来自 Pi `Component.render(width)` 的真实 Widget 宽度，以及终端高度扣除固定 UI、可见 editor 和 `ceil(rows / 8)` active conversation 预算后的行数。终端 resize 或 editor 可见折行数变化后发送新 box；conversation 文本增长本身不会改变该预算或发送 resize。native Module 从稳定的 libmpv `video-out-params/dw/dh` 取得 post-filter display size，在 box 内选择偶数高度的最大 surface；READY 和 FRAME header 返回实际 geometry。重复 box 和不改变实际 surface 的 resize 都会去重。
 
 libmpv 初始保持 paused。event thread 在同一个 handle 上把可观察到的 container-level 90° rotation metadata 实体化为 filter，并在 rotation `COMMAND_REPLY` 成功前丢弃所有 `VIDEO_RECONFIG` geometry；reply 是 180° 等尺寸不变旋转的完成 barrier，90°/270° 还会继续校验 swapped geometry。authoritative media geometry 建立前，render loop 不消费已排队的 render update。native surface 就绪后，先使用 libmpv 明确标注 render-thread-safe 的 `mpv_command_async` 请求 unpause，再用 `MPV_RENDER_PARAM_NEXT_FRAME_INFO` 分类下一帧：第一个 `PRESENT` 发布一次；READY 之后的 `REDRAW`/`REPEAT` 只做 `SKIP_RENDERING`，不进入 frame-rate gate 或 PIV1。load、rotation 和 unpause 的延迟错误通过 `COMMAND_REPLY` 转成 ERROR；property 与 `mpv_wait_event` 仍只在 event thread。
 

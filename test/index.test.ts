@@ -17,10 +17,11 @@ describe("shouldAutoplay", () => {
 });
 
 describe("computeAvailableVideoRows", () => {
-  it("shrinks the video as the editor gains visible wrapped lines", () => {
-    expect(computeAvailableVideoRows(40, 120, "")).toBe(33);
-    expect(computeAvailableVideoRows(40, 120, Array(10).fill("line").join("\n"))).toBe(24);
-    expect(computeAvailableVideoRows(40, 20, "x".repeat(30))).toBe(31);
+  it("reserves responsive conversation rows and shrinks for the visible editor", () => {
+    expect(computeAvailableVideoRows(40, 120, "")).toBe(28);
+    expect(computeAvailableVideoRows(40, 120, Array(10).fill("line").join("\n"))).toBe(19);
+    expect(computeAvailableVideoRows(40, 20, "x".repeat(30))).toBe(26);
+    expect(computeAvailableVideoRows(80, 120, "")).toBe(63);
   });
 });
 
