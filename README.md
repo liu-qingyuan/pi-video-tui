@@ -153,6 +153,18 @@ npm pack --dry-run
 
 Pi TUI 端到端证据见 [`docs/verification.md`](docs/verification.md)。
 
+## 真实 Pi TUI 验收
+
+仓库命令会在隔离 Pi 配置中启动确定性本地 streaming provider、真实 Pi TUI、当前 extension 和真实 native/libmpv 进程链，并输出机器可判定报告。媒体由调用者显式提供，不提交 fixture：
+
+```bash
+npm run acceptance:tui -- \
+  --video "/absolute/path/含 空格/video.mp4" \
+  --scenario baseline
+```
+
+使用 `--scenario all` 独立运行 baseline、terminal resize、editor wrap、自然 EOF、Ctrl+C、Ctrl+D 和 Ghostty writer trace。完整 prerequisites、选项、报告字段、artifact 和权限边界见 [`docs/acceptance.md`](docs/acceptance.md)。
+
 ## 项目结构
 
 ```text
@@ -169,7 +181,19 @@ native/
   src/mpv.rs               libmpv FFI and resource ownership
   src/renderer.rs          aligned rgb0 surface and native autofit
   src/protocol.rs          PIV1 output and control commands
+scripts/acceptance/
+  run.ts                   isolated real Pi TUI acceptance command
+  scenarios.ts             bounded input/resize scenario plans
+  provider.ts              deterministic local SSE provider
+  analyzer.ts              ANSI screen and phase analyzer
+  report.ts                strict machine-verdict aggregation
+  preflight.ts             dependency and media diagnostics
+  process-supervisor.ts    helper timeout and PGID fallback cleanup
+  widget-observer.ts       transparent Pi Widget lifecycle observer
+  pty-driver.py            bounded PTY input/resize process owner
+  native-proxy.py          byte-transparent PIV1 observer
 docs/
+  acceptance.md            real Pi TUI acceptance Interface
   architecture.md          implementation gate diagrams
   feasibility.md           Phase 1 results
   protocol.md              IPC contract
@@ -178,6 +202,7 @@ docs/
 
 ## 设计资料
 
+- [`docs/acceptance.md`](docs/acceptance.md)：真实 Pi TUI 验收命令、场景、报告与权限边界。
 - [`docs/architecture.md`](docs/architecture.md)：初始实现的架构 gate 与固定设计决策。
 - [`docs/arbitrary-aspect-design.md`](docs/arbitrary-aspect-design.md)：任意显示比例改造的 8 张当前/目标设计图。
 - [`docs/protocol.md`](docs/protocol.md)：PIV1 binary framing 与 stdin control protocol。

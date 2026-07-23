@@ -36,7 +36,8 @@
     "test": "vitest run",
     "test:native": "cargo test --manifest-path native/Cargo.toml",
     "verify": "npm run check && npm test && npm run test:native",
-    "probe": "node scripts/probe-sidecar.mjs"
+    "probe": "node scripts/probe-sidecar.mjs",
+    "acceptance:tui": "node scripts/acceptance/run.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
@@ -46,6 +47,7 @@
     "@earendil-works/pi-coding-agent": "^0.81.1",
     "@earendil-works/pi-tui": "^0.81.1",
     "@types/node": "^24.12.4",
+    "@xterm/headless": "5.5.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.9"
   },

@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 9 files, 24 tests passed
+TypeScript: 11 files, 43 tests passed
 Rust: 11 tests passed (protocol validation, aligned renderer, native autofit, render-frame classification, rotation filtering, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -28,7 +28,36 @@ npm audit --omit=dev: 0 vulnerabilities
 - stdin `EPIPE` handling and exact first Widget size；
 - Escape/Ctrl+C-only dismissal and character-key passthrough；
 - `aboveEditor` Widget placement, responsive conversation viewport budgeting, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race；
-- real Pi TUI differential rendering: simultaneous conversation/video updates remain incremental and do not emit a full-screen clear。
+- real Pi TUI differential rendering: simultaneous conversation/video updates remain incremental and do not emit a full-screen clear；
+- acceptance ANSI phase classification、headless screen/layout replay、native/screen 双重 frame progression、真实 Widget lifecycle、strict machine verdict、deterministic OpenAI SSE/handler drain、PTY input/resize、PIV1 proxy transparency/signal forwarding 和 timeout process-group cleanup。
+
+## Repository acceptance command
+
+仓库现可直接复现真实 Pi TUI 证据：
+
+```bash
+npm run acceptance:tui -- \
+  --video "/absolute/path/video.mp4" \
+  --scenario baseline
+```
+
+2026-07-23 在 Pi/Pi TUI 0.81.1、Node.js 25.9.0、Python 3.14.6、libmpv 2.5.0 上用 `--scenario all` 逐个隔离运行全部场景，聚合报告和 7 个场景报告均为 `passed`：
+
+| 场景 | 结果 | 关键证据 |
+| --- | --- | --- |
+| `baseline` | pass | `120x40`，stream phase 内 74 个 PIV1 sequence/3 个 screen signature、28/28 完整视频行、0 streaming clear、0 resize、0 残留。 |
+| `resize` | pass | `120x40 -> 160x50`，settled phase 后 11 个 sequence/2 个 screen signature、1 次预期 full redraw、1 条 `resize 160 72`、稳定阶段 0 clear。 |
+| `editor-wrap` | pass | stream phase 内 62 个 sequence/2 个 screen signature；500+ 字符使 box `120x56 -> 120x48 -> 120x56`，消息完整到达 provider，streaming clear 为 0。 |
+| `eof` | pass | 31.2 秒媒体输出完整 468 个 sequence，END reason 为 `eof`，Widget 移除，0 残留。 |
+| `ctrl-c` | pass | 第一次 Ctrl+C END reason 为 `stopped`，`q ACCEPTANCE_CTRL_C_KEPT` 随后完整提交。 |
+| `ctrl-d` | pass | 空 editor 触发 Pi code 0 shutdown，真实 `setWidget` mount/remove 各 1 次，END reason 为 `stopped`，0 残留。 |
+| `ghostty` | pass | 71 个 sequence；播放期 DEC 2026 marker=0、video-line erase=0；关闭后 marker=2，writer 已恢复。 |
+
+全部场景的 native exit code 均为 0、runtime error events 均为空、真实 `setWidget` mount/remove 均各 1 次，且 owned process 残留均为 0。另在 baseline PTY 启动后直接向 acceptance Node entry 发送 SIGTERM；入口等待 helper 与 owned process group 清理，报告 `interruptedSignal=SIGTERM`、残留 0，并以 code 143 退出。
+
+另以 5.016 秒媒体运行 `eof`，并使用 `/tmp/验收 媒体 空格.mp4` 作为调用路径；preflight、isolated config 和 native argv 均原样保留该中文加空格路径，输出 76 个 sequence 后正常 EOF。缺少 `--video` 时命令非零退出，并生成 `phase: "preflight"` 的失败报告，不会产生伪通过。
+
+完整 Interface、artifact 和权限边界见 [`acceptance.md`](acceptance.md)。
 
 ## Native media probe
 
