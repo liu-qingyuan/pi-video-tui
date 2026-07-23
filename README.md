@@ -1,6 +1,6 @@
 # pi-video-tui
 
-Pi Coding Agent TUI 视频扩展：使用 Rust sidecar 和 libmpv，在输入框正上方的原生 Widget 内播放视频，并由同一个 libmpv 实例输出系统音频。当前版本在初始 TUI session 启动时自动播放。
+Pi Coding Agent TUI 视频扩展：使用 Rust sidecar 和 libmpv，在输入框正上方的原生 Widget 内播放视频，并由同一个 libmpv 实例输出系统音频。配置视频后，在初始 TUI session 启动时自动播放。
 
 ```text
 video file -> libmpv -> CoreAudio
@@ -8,13 +8,13 @@ video file -> libmpv -> CoreAudio
                     -> PIV1 IPC -> latest frame -> half-block -> Pi aboveEditor Widget
 ```
 
-当前默认素材：
+![100% 与 50% 视频高度对比](docs/images/pi-video-tui-height-comparison.png)
 
-```text
-/Users/liuqingyuan/Downloads/五条悟视频.mp4
-```
+| `maxHeightPercent: 100` | `maxHeightPercent: 50` |
+| --- | --- |
+| ![100% 沉浸式视频高度](docs/images/pi-video-tui-height-100.png) | ![50% conversation 与视频并存](docs/images/pi-video-tui-height-50.png) |
 
-视频文件不提交到仓库。
+截图来自真实 Pi Widget、PTY 输出和 libmpv framebuffer；演示媒体由用户本地提供，不随仓库或 npm package 分发。
 
 ## 已实现
 
@@ -46,10 +46,19 @@ pkg-config --modversion mpv
 rg 'MPV_RENDER_API_TYPE_SW' "$(brew --prefix mpv)/include/mpv/render.h"
 ```
 
-## 构建
+## 安装
 
 ```bash
-cd /Users/liuqingyuan/work/pi-workspace/pi-video-tui
+pi install npm:pi-video-tui
+```
+
+Pi 安装 npm package 时会运行 `postinstall` 构建 native sidecar，因此安装机器必须先提供 Rust、libmpv 和 pkg-config。安装后配置 `videoPath` 并重新启动 Pi。
+
+## 从源码构建
+
+```bash
+git clone https://github.com/liu-qingyuan/pi-video-tui.git
+cd pi-video-tui
 npm install              # postinstall 会构建 native sidecar
 npm run build:native     # 可显式重建
 npm run verify
@@ -62,17 +71,16 @@ npm run verify
 不修改 Pi 配置的直接测试：
 
 ```bash
-cd /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 pi --no-extensions -e ./src/index.ts
 ```
 
 作为本地 Pi package 安装：
 
 ```bash
-pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
+pi install "$(pwd)"
 ```
 
-重启 Pi 后，扩展会在初始 TUI session 中自动播放。开发时修改扩展后可使用 `/reload`，但 `reload` 明确不会再次自动播放。
+配置 `videoPath` 并重启 Pi 后，扩展会在初始 TUI session 中自动播放。未配置时扩展只显示一条配置提示，不会启动 sidecar。开发时修改扩展后可使用 `/reload`，但 `reload` 明确不会再次自动播放。
 
 ## 配置
 
@@ -93,7 +101,7 @@ pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 ```json
 {
   "enabled": true,
-  "videoPath": "/Users/liuqingyuan/Downloads/五条悟视频.mp4",
+  "videoPath": "/absolute/path/to/video.mp4",
   "fps": 15,
   "maxWidth": null,
   "maxRows": null,
@@ -106,7 +114,7 @@ pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 | 字段 | 范围 | 默认值 |
 | --- | --- | --- |
 | `enabled` | boolean | `true` |
-| `videoPath` | 可读文件路径 | 当前五条悟视频路径 |
+| `videoPath` | 非空、可读的视频文件路径 | 未设置；必须由用户配置 |
 | `fps` | 1–60 | `15` |
 | `maxWidth` | `null` 或 20–1024 列；可选宽度上限 | `null`（终端可用宽度） |
 | `maxRows` | `null` 或 1–512 行；独立绝对高度上限 | `null` |
@@ -131,13 +139,13 @@ export PI_VIDEO_TUI_DISABLED=1
 探针默认播放约 30 个输出帧并启用音频输出链（测试音量为 0）：
 
 ```bash
-npm run probe -- "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
+npm run probe -- "/absolute/path/to/video.mp4"
 ```
 
 无声音探针：
 
 ```bash
-npm run probe -- --no-audio "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
+npm run probe -- --no-audio "/absolute/path/to/video.mp4"
 ```
 
 探针验证 PIV1 framing、帧数量、80×40 render box 内的自适应几何、64 字节 stride 对齐、非黑像素和正常结束。详细本机结果见 [`docs/verification.md`](docs/verification.md)。

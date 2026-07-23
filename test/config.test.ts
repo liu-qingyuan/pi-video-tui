@@ -10,6 +10,7 @@ import {
 
 describe("resolveVideoTuiConfig", () => {
   it("defaults to the full available height and accepts a percentage cap", () => {
+    expect(DEFAULT_CONFIG.videoPath).toBeUndefined();
     expect(DEFAULT_CONFIG.maxWidth).toBeNull();
     expect(DEFAULT_CONFIG.maxRows).toBeNull();
     expect(DEFAULT_CONFIG.maxHeightPercent).toBe(100);
@@ -31,6 +32,16 @@ describe("resolveVideoTuiConfig", () => {
       volume: 40,
       videoPath: "/tmp/intro.mp4",
     });
+  });
+
+  it("requires configured video paths to be non-empty strings", () => {
+    expect(resolveVideoTuiConfig()).toMatchObject({ videoPath: undefined });
+    expect(resolveVideoTuiConfig({ videoPath: "/tmp/demo.mp4" })).toMatchObject({
+      videoPath: "/tmp/demo.mp4",
+    });
+    expect(() => resolveVideoTuiConfig({ videoPath: "" })).toThrow("videoPath");
+    expect(() => resolveVideoTuiConfig({ videoPath: null })).toThrow("videoPath");
+    expect(() => resolveVideoTuiConfig({ videoPath: 42 })).toThrow("videoPath");
   });
 
   it("rejects unknown keys and invalid height percentages", () => {

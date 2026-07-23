@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 11 files, 45 tests passed
+TypeScript: 11 files, 47 tests passed
 Rust: 11 tests passed (protocol validation, aligned renderer, native autofit, render-frame classification, rotation filtering, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -18,7 +18,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - fragmented PIV1 message parsing；
 - `rgb0` stride padding；
 - true-color half-block mapping；
-- canonical config layering, `maxHeightPercent` validation, ignored intro files/env, and ordinary unknown-key rejection for `minRows`；
+- canonical config layering, opt-in `videoPath`, `maxHeightPercent` validation, ignored intro files/env, and ordinary unknown-key rejection for `minRows`；
 - latest-frame replacement and resize deduplication；
 - render-box Widget Interface, zero-row startup, arbitrary FRAME geometry, cached-frame resize reuse, stale-frame rejection, and dismissal；
 - startup-only lifecycle gate；
@@ -125,9 +125,9 @@ Ghostty 1.3.1 的 DEC 2026 incremental-update 压力循环并行播放 8 个时�
 
 ## Package discovery and failure recovery
 
-使用隔离的 `PI_CODING_AGENT_DIR` 执行 `pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui` 后，不传 `-e` 启动 Pi。package manifest 自动发现扩展并正常渲染视频，退出码 0，错误数 0，残留 sidecar 数 0。
+使用隔离的 `PI_CODING_AGENT_DIR` 执行 `pi install /absolute/path/to/pi-video-tui` 后，不传 `-e` 启动 Pi。package manifest 自动发现扩展并正常渲染视频，退出码 0，错误数 0，残留 sidecar 数 0。
 
-另将约 30 KB tarball 安装到全新 production npm 项目。tarball 中 `target/` 文件数为 0，`postinstall` 从随包 Rust 源码成功生成可执行 sidecar，并链接 `/opt/homebrew/opt/mpv/lib/libmpv.2.dylib`。
+另将约 417 KB 的 `0.2.0` tarball 安装到全新 production npm 项目。tarball 中 `target/` 文件数为 0，`postinstall` 从随包 Rust 源码成功生成可执行 sidecar，并链接 `/opt/homebrew/opt/mpv/lib/libmpv.2.dylib`；再以安装目录作为 `pi -e` package 启动真实 PTY，渲染 22,400 个 half-block，退出码 0，extension error 与残留进程组均为 0。
 
 随后在隔离用户配置中指定不存在的视频路径。扩展显示 `video is not accessible`，没有启动 sidecar；输入的 `ERROR_MARKER` 进入 Pi editor，证明配置/文件错误不会阻塞会话。
 

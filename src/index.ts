@@ -34,10 +34,18 @@ export default function videoTuiExtension(pi: ExtensionAPI): void {
       return;
     }
     if (shuttingDown || !shouldAutoplay(event.reason, ctx.mode, config.enabled)) return;
+    if (config.videoPath === undefined) {
+      ctx.ui.notify(
+        "pi-video-tui: configure videoPath in ~/.pi/agent/pi-video-tui.json to enable playback",
+        "info",
+      );
+      return;
+    }
 
+    const videoPath = config.videoPath;
     const binaryPath = resolveNativeBinary(config.nativeBinary);
     try {
-      await assertFile(config.videoPath, "video", fsConstants.R_OK);
+      await assertFile(videoPath, "video", fsConstants.R_OK);
       await assertFile(
         binaryPath,
         "native sidecar (run `npm run build:native` in pi-video-tui)",
@@ -99,7 +107,7 @@ export default function videoTuiExtension(pi: ExtensionAPI): void {
           client = new NativeClient(
             {
               binaryPath,
-              videoPath: config.videoPath,
+              videoPath,
               fps: config.fps,
               volume: config.volume,
             },

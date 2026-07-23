@@ -7,8 +7,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const binary = process.env.PI_VIDEO_TUI_NATIVE
   ?? join(root, "native", "target", "release", "pi-video-tui-native");
 const video = process.argv.slice(2).find((argument) => !argument.startsWith("--"))
-  ?? process.env.PI_VIDEO_TUI_VIDEO
-  ?? "/Users/liuqingyuan/Downloads/五条悟视频.mp4";
+  ?? process.env.PI_VIDEO_TUI_VIDEO;
+if (!video) {
+  throw new Error("Provide a video path argument or set PI_VIDEO_TUI_VIDEO");
+}
 const noAudio = process.argv.includes("--no-audio");
 const expectedFrames = 30;
 const expectedEofFramesArgument = process.argv.find((argument) =>

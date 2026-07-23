@@ -26,7 +26,7 @@
 
 ```bash
 npm run build:native
-npm run probe -- "/Users/liuqingyuan/Downloads/五条悟视频.mp4"
+npm run probe -- "/absolute/path/to/video.mp4"
 ```
 
 真实探针使用以下参数：

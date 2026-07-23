@@ -150,7 +150,7 @@ classDiagram
         +onSessionShutdown()
     }
     class VideoTuiConfig {
-        +videoPath: string
+        +videoPath: string | undefined
         +fps: number
         +maxWidth: number or null
         +maxRows: number or null

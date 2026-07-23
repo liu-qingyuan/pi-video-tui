@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 export interface VideoTuiConfig {
   enabled: boolean;
-  videoPath: string;
+  videoPath: string | undefined;
   fps: number;
   maxWidth: number | null;
   maxRows: number | null;
@@ -16,7 +16,7 @@ export interface VideoTuiConfig {
 
 export const DEFAULT_CONFIG: Readonly<VideoTuiConfig> = Object.freeze({
   enabled: true,
-  videoPath: "/Users/liuqingyuan/Downloads/五条悟视频.mp4",
+  videoPath: undefined,
   fps: 15,
   maxWidth: null,
   maxRows: null,
@@ -104,8 +104,10 @@ function environmentConfig(): Partial<VideoTuiConfig> {
 
 function validateConfig(config: VideoTuiConfig): void {
   if (typeof config.enabled !== "boolean") throw new Error("enabled must be a boolean");
-  if (typeof config.videoPath !== "string" || config.videoPath.length === 0) {
-    throw new Error("videoPath must be a non-empty string");
+  if (config.videoPath !== undefined && (
+    typeof config.videoPath !== "string" || config.videoPath.length === 0
+  )) {
+    throw new Error("videoPath must be a non-empty string when provided");
   }
   integerInRange(config.fps, "fps", 1, 60);
   nullableIntegerInRange(config.maxWidth, "maxWidth", 20, 1024);

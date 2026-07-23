@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const configMocks = vi.hoisted(() => {
   const config = {
     enabled: true,
-    videoPath: "/dev/null",
+    videoPath: "/dev/null" as string | undefined,
     fps: 15,
     maxWidth: null,
     maxRows: null,
@@ -118,6 +118,25 @@ describe("video TUI lifecycle", () => {
     nativeMocks.instances.length = 0;
     configMocks.loadVideoTuiConfig.mockReset();
     configMocks.loadVideoTuiConfig.mockResolvedValue(configMocks.config);
+  });
+
+  it("does not mount until a video path is configured", async () => {
+    configMocks.loadVideoTuiConfig.mockResolvedValueOnce({
+      ...configMocks.config,
+      videoPath: undefined,
+    });
+    const harness = createHarness();
+
+    await expect(
+      harness.handlers.get("session_start")?.({ reason: "startup" }, harness.ctx),
+    ).resolves.toBeUndefined();
+
+    expect(harness.setWidget).not.toHaveBeenCalled();
+    expect(nativeMocks.instances).toHaveLength(0);
+    expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
+      "pi-video-tui: configure videoPath in ~/.pi/agent/pi-video-tui.json to enable playback",
+      "info",
+    );
   });
 
   it("mounts a responsive widget above the editor without blocking Pi input", async () => {
