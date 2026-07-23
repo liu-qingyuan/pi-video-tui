@@ -9,9 +9,13 @@ import {
 } from "../src/config.ts";
 
 describe("resolveVideoTuiConfig", () => {
-  it("defaults to the full terminal surface", () => {
+  it("defaults to the full available height and accepts a percentage cap", () => {
     expect(DEFAULT_CONFIG.maxWidth).toBeNull();
     expect(DEFAULT_CONFIG.maxRows).toBeNull();
+    expect(DEFAULT_CONFIG.maxHeightPercent).toBe(100);
+    expect(resolveVideoTuiConfig({ maxHeightPercent: 50 })).toMatchObject({
+      maxHeightPercent: 50,
+    });
   });
 
   it("applies later config layers while preserving validated defaults", () => {
@@ -29,11 +33,15 @@ describe("resolveVideoTuiConfig", () => {
     });
   });
 
-  it("accepts the legacy minRows key without applying it", () => {
-    expect(resolveVideoTuiConfig({ minRows: 12, maxRows: 20 })).toMatchObject({
-      maxRows: 20,
-    });
-    expect(resolveVideoTuiConfig({ minRows: 12 })).not.toHaveProperty("minRows");
+  it("rejects unknown keys and invalid height percentages", () => {
+    expect(() => resolveVideoTuiConfig({ minRows: 12 })).toThrow(
+      "Unknown pi-video-tui config key: minRows",
+    );
+    expect(() => resolveVideoTuiConfig({ maxHeightPercent: 0 })).toThrow("maxHeightPercent");
+    expect(() => resolveVideoTuiConfig({ maxHeightPercent: 101 })).toThrow("maxHeightPercent");
+    expect(() => resolveVideoTuiConfig({ maxHeightPercent: 50.5 })).toThrow("maxHeightPercent");
+    expect(() => resolveVideoTuiConfig({ maxHeightPercent: "50" })).toThrow("maxHeightPercent");
+    expect(() => resolveVideoTuiConfig({ maxHeightPercent: null })).toThrow("maxHeightPercent");
   });
 
   it("accepts null or bounded numeric size caps", () => {
@@ -50,7 +58,7 @@ describe("resolveVideoTuiConfig", () => {
     expect(() => resolveVideoTuiConfig({ maxRows: 513 })).toThrow("maxRows");
   });
 
-  it("prefers renamed config files while accepting legacy files", async () => {
+  it("loads only canonical user and trusted-project config in order", async () => {
     const root = await mkdtemp(join(tmpdir(), "pi-video-tui-config-"));
     const agentDirectory = join(root, "agent");
     const projectDirectory = join(root, "project");
@@ -60,14 +68,15 @@ describe("resolveVideoTuiConfig", () => {
     try {
       await mkdir(agentDirectory, { recursive: true });
       await mkdir(projectConfigDirectory, { recursive: true });
-      await writeFile(join(agentDirectory, "pi-video-intro.json"), '{"fps":10,"volume":10}');
-      await writeFile(join(agentDirectory, "pi-video-tui.json"), '{"fps":12}');
-      await writeFile(join(projectConfigDirectory, "pi-video-intro.json"), '{"volume":20}');
-      await writeFile(join(projectConfigDirectory, "pi-video-tui.json"), '{"volume":30}');
+      await writeFile(join(agentDirectory, "pi-video-intro.json"), "{invalid");
+      await writeFile(join(agentDirectory, "pi-video-tui.json"), '{"fps":12,"maxHeightPercent":75}');
+      await writeFile(join(projectConfigDirectory, "pi-video-intro.json"), "{invalid");
+      await writeFile(join(projectConfigDirectory, "pi-video-tui.json"), '{"volume":30,"maxHeightPercent":50}');
       process.env.PI_CODING_AGENT_DIR = agentDirectory;
 
       await expect(loadVideoTuiConfig(projectDirectory, true)).resolves.toMatchObject({
         fps: 12,
+        maxHeightPercent: 50,
         volume: 30,
       });
     } finally {
@@ -76,7 +85,7 @@ describe("resolveVideoTuiConfig", () => {
     }
   });
 
-  it("prefers renamed environment variables while accepting legacy variables", async () => {
+  it("applies canonical environment overrides", async () => {
     const root = await mkdtemp(join(tmpdir(), "pi-video-tui-env-"));
     const previous = new Map(
       [
@@ -84,26 +93,49 @@ describe("resolveVideoTuiConfig", () => {
         "PI_VIDEO_TUI_VIDEO",
         "PI_VIDEO_TUI_NATIVE",
         "PI_VIDEO_TUI_DISABLED",
-        "PI_VIDEO_INTRO_VIDEO",
-        "PI_VIDEO_INTRO_NATIVE",
-        "PI_VIDEO_INTRO_DISABLED",
       ].map((name) => [name, process.env[name]]),
     );
 
     try {
       process.env.PI_CODING_AGENT_DIR = root;
-      process.env.PI_VIDEO_INTRO_VIDEO = "/legacy/video.mp4";
-      process.env.PI_VIDEO_INTRO_NATIVE = "/legacy/native";
-      process.env.PI_VIDEO_INTRO_DISABLED = "yes";
-      process.env.PI_VIDEO_TUI_VIDEO = "/new/video.mp4";
-      process.env.PI_VIDEO_TUI_NATIVE = "/new/native";
+      process.env.PI_VIDEO_TUI_VIDEO = "/video.mp4";
+      process.env.PI_VIDEO_TUI_NATIVE = "/native";
       process.env.PI_VIDEO_TUI_DISABLED = "no";
 
       await expect(loadVideoTuiConfig("/untrusted", false)).resolves.toMatchObject({
         enabled: true,
-        videoPath: "/new/video.mp4",
-        nativeBinary: "/new/native",
+        videoPath: "/video.mp4",
+        nativeBinary: "/native",
       });
+    } finally {
+      for (const [name, value] of previous) restoreEnvironment(name, value);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores intro environment variables", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-video-tui-intro-env-"));
+    const names = [
+      "PI_CODING_AGENT_DIR",
+      "PI_VIDEO_TUI_VIDEO",
+      "PI_VIDEO_TUI_NATIVE",
+      "PI_VIDEO_TUI_DISABLED",
+      "PI_VIDEO_INTRO_VIDEO",
+      "PI_VIDEO_INTRO_NATIVE",
+      "PI_VIDEO_INTRO_DISABLED",
+    ];
+    const previous = new Map(names.map((name) => [name, process.env[name]]));
+
+    try {
+      process.env.PI_CODING_AGENT_DIR = root;
+      delete process.env.PI_VIDEO_TUI_VIDEO;
+      delete process.env.PI_VIDEO_TUI_NATIVE;
+      delete process.env.PI_VIDEO_TUI_DISABLED;
+      process.env.PI_VIDEO_INTRO_VIDEO = "/ignored/video.mp4";
+      process.env.PI_VIDEO_INTRO_NATIVE = "/ignored/native";
+      process.env.PI_VIDEO_INTRO_DISABLED = "yes";
+
+      await expect(loadVideoTuiConfig("/untrusted", false)).resolves.toEqual(DEFAULT_CONFIG);
     } finally {
       for (const [name, value] of previous) restoreEnvironment(name, value);
       await rm(root, { recursive: true, force: true });

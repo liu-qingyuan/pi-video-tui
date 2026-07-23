@@ -22,6 +22,7 @@ import {
 } from "./provider.ts";
 import {
   ACCEPTANCE_API_KEY,
+  ACCEPTANCE_MAX_HEIGHT_PERCENT,
   ACCEPTANCE_MODEL_ID,
   ACCEPTANCE_PROVIDER_ID,
   buildScenarioPlan,
@@ -213,9 +214,6 @@ async function runScenario(
         "PI_VIDEO_TUI_VIDEO",
         "PI_VIDEO_TUI_NATIVE",
         "PI_VIDEO_TUI_DISABLED",
-        "PI_VIDEO_INTRO_VIDEO",
-        "PI_VIDEO_INTRO_NATIVE",
-        "PI_VIDEO_INTRO_DISABLED",
       ],
       initialSize: plan.initialSize,
       rawOutputPath,
@@ -390,6 +388,7 @@ async function writeIsolatedConfiguration(
     fps: 15,
     maxWidth: null,
     maxRows: null,
+    maxHeightPercent: ACCEPTANCE_MAX_HEIGHT_PERCENT,
     volume: 0,
     nativeBinary: join(REPOSITORY_ROOT, "scripts", "acceptance", "native-proxy.py"),
   });

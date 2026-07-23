@@ -52,7 +52,7 @@ npm run acceptance:tui -- \
 
 - `agent/models.json`：指向 loopback 端口的 OpenAI-compatible provider；
 - `agent/settings.json`：固定 model、theme、SSE transport、关闭 retry 和 project trust；
-- `agent/pi-video-tui.json`：显式媒体路径、音量 0 和 native proxy；
+- `agent/pi-video-tui.json`：显式媒体路径、`maxHeightPercent: 50`、音量 0 和 native proxy；
 - 独立 session、trace 和 report 文件。
 
 Pi 使用 `PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR`、`PI_OFFLINE=1`、`--no-approve` 和所有 `--no-*` resource flags 启动，只通过 `--extension <repo>/src/index.ts` 加载被测 extension。用户的 auth、models、settings、extensions、skills、prompts、themes 和 sessions 都不会被读取或修改。

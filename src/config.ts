@@ -9,6 +9,7 @@ export interface VideoTuiConfig {
   fps: number;
   maxWidth: number | null;
   maxRows: number | null;
+  maxHeightPercent: number;
   volume: number;
   nativeBinary: string | undefined;
 }
@@ -19,12 +20,12 @@ export const DEFAULT_CONFIG: Readonly<VideoTuiConfig> = Object.freeze({
   fps: 15,
   maxWidth: null,
   maxRows: null,
+  maxHeightPercent: 100,
   volume: 100,
   nativeBinary: undefined,
 });
 
 const CONFIG_FILE_NAME = "pi-video-tui.json";
-const LEGACY_CONFIG_FILE_NAME = "pi-video-intro.json";
 
 const CONFIG_KEYS = new Set<keyof VideoTuiConfig>([
   "enabled",
@@ -32,6 +33,7 @@ const CONFIG_KEYS = new Set<keyof VideoTuiConfig>([
   "fps",
   "maxWidth",
   "maxRows",
+  "maxHeightPercent",
   "volume",
   "nativeBinary",
 ]);
@@ -41,17 +43,11 @@ export async function loadVideoTuiConfig(
   projectTrusted: boolean,
 ): Promise<VideoTuiConfig> {
   const globalDirectory = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
-  const layers: unknown[] = [
-    await readConfigFile(join(globalDirectory, LEGACY_CONFIG_FILE_NAME)),
-    await readConfigFile(join(globalDirectory, CONFIG_FILE_NAME)),
-  ];
+  const layers: unknown[] = [await readConfigFile(join(globalDirectory, CONFIG_FILE_NAME))];
 
   if (projectTrusted) {
     const projectDirectory = join(cwd, CONFIG_DIR_NAME);
-    layers.push(
-      await readConfigFile(join(projectDirectory, LEGACY_CONFIG_FILE_NAME)),
-      await readConfigFile(join(projectDirectory, CONFIG_FILE_NAME)),
-    );
+    layers.push(await readConfigFile(join(projectDirectory, CONFIG_FILE_NAME)));
   }
   layers.push(environmentConfig());
 
@@ -65,10 +61,6 @@ export function resolveVideoTuiConfig(...layers: unknown[]): VideoTuiConfig {
     if (!isRecord(layer)) throw new Error("pi-video-tui config must be a JSON object");
 
     for (const [key, value] of Object.entries(layer)) {
-      if (key === "minRows") {
-        integerInRange(value, "minRows", 1, 512);
-        continue;
-      }
       if (!CONFIG_KEYS.has(key as keyof VideoTuiConfig)) {
         throw new Error(`Unknown pi-video-tui config key: ${key}`);
       }
@@ -98,9 +90,9 @@ async function readConfigFile(path: string): Promise<unknown> {
 
 function environmentConfig(): Partial<VideoTuiConfig> {
   const layer: Partial<VideoTuiConfig> = {};
-  const videoPath = process.env.PI_VIDEO_TUI_VIDEO ?? process.env.PI_VIDEO_INTRO_VIDEO;
-  const nativeBinary = process.env.PI_VIDEO_TUI_NATIVE ?? process.env.PI_VIDEO_INTRO_NATIVE;
-  const disabled = process.env.PI_VIDEO_TUI_DISABLED ?? process.env.PI_VIDEO_INTRO_DISABLED;
+  const videoPath = process.env.PI_VIDEO_TUI_VIDEO;
+  const nativeBinary = process.env.PI_VIDEO_TUI_NATIVE;
+  const disabled = process.env.PI_VIDEO_TUI_DISABLED;
 
   if (videoPath) layer.videoPath = videoPath;
   if (nativeBinary) layer.nativeBinary = nativeBinary;
@@ -118,6 +110,7 @@ function validateConfig(config: VideoTuiConfig): void {
   integerInRange(config.fps, "fps", 1, 60);
   nullableIntegerInRange(config.maxWidth, "maxWidth", 20, 1024);
   nullableIntegerInRange(config.maxRows, "maxRows", 1, 512);
+  integerInRange(config.maxHeightPercent, "maxHeightPercent", 1, 100);
   integerInRange(config.volume, "volume", 0, 100);
   if (config.nativeBinary !== undefined && (typeof config.nativeBinary !== "string" || config.nativeBinary.length === 0)) {
     throw new Error("nativeBinary must be a non-empty string when provided");

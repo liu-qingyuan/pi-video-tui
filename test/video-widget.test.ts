@@ -10,6 +10,7 @@ const config: VideoTuiConfig = {
   fps: 15,
   maxWidth: 80,
   maxRows: 20,
+  maxHeightPercent: 100,
   volume: 100,
   nativeBinary: undefined,
 };

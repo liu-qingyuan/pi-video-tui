@@ -21,11 +21,11 @@ video file -> libmpv -> CoreAudio
 - 只监听 `session_start` 的 `startup` 原因；挂载后立即返回，`reload/new/resume/fork` 不重播。
 - 使用 `MPV_RENDER_API_TYPE_SW` 直接渲染 `rgb0` framebuffer。
 - Widget 只提供可用 render box；native Module 使用 libmpv 的 post-filter display size，在 box 内按源视频比例做最大内接。支持横屏、竖屏、方形、超宽屏、非方形像素和常见的 container rotation metadata。
-- Widget 从真实终端高度中为 active conversation 尾部保留 `ceil(rows / 8)` 行，再把剩余最大 render box 交给 native；终端 resize 或 editor 折行/增行时重新 autofit 并水平居中，帧率为 15 FPS。
+- Widget 把固定 UI 和 estimated editor rows 之外的 layout-available rows 按 `maxHeightPercent` 限制后交给 native；终端 resize 或 editor 折行/增行时重新 autofit 并水平居中，帧率为 15 FPS。
 - 显式启用 mpv `keepaspect=yes` 作为保护，正常 autofit surface 不再产生整像素黑边。
 - 读取 libmpv 源 FPS；30→15 时按帧预算一发一丢，用 `SKIP_RENDERING` 消费中间帧，不积压旧帧。
 - 音频和视频由一个 libmpv handle 驱动，不使用独立音频定时器。
-- Widget 使用 `placement: "aboveEditor"`，布局顺序为 `conversation -> video -> editor -> footer`。conversation 的流式尾部保持在 viewport 内，避免每个 token 触发整屏重画；Widget 不抢焦点，普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过，EOF 后自动消失。
+- Widget 使用 `placement: "aboveEditor"`，布局顺序为 `conversation -> video -> editor -> footer`。配置较低高度百分比并留下足够 conversation 空间时，普通流式尾部保持在 viewport 内；Widget 不抢焦点，普通字符和 Enter 继续进入 Pi，只有 Escape 或 Ctrl+C 可跳过，EOF 后自动消失。
 - Ghostty 播放期间禁用 DEC 2026 incremental sync，并省略全宽视频行前多余的 `CSI 2K`，规避 Ghostty 1.3.1 的横线/渐进式显示损坏；结束后恢复原 terminal writer。
 - shutdown、错误和跳过路径均停止 event/output threads，并释放 render context、mpv handle、pipe 和子进程。
 - render loop 只调用 `mpv_render_*` 和 libmpv 明确标注 render-thread-safe 的 `mpv_command_async`；property 查询与 `mpv_wait_event` 在专用 event thread。
@@ -88,7 +88,7 @@ pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 <project>/.pi/pi-video-tui.json
 ```
 
-后加载的层覆盖先加载的层：默认值、用户级 JSON、项目 JSON、环境变量。同一目录同时存在新旧配置文件时，`pi-video-tui.json` 优先。旧 `pi-video-intro.json` 仍会读取以兼容迁移。
+后加载的层覆盖先加载的层：默认值、用户级 JSON、项目 JSON、环境变量。只读取 canonical `pi-video-tui.json` 配置文件。
 
 ```json
 {
@@ -97,6 +97,7 @@ pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
   "fps": 15,
   "maxWidth": null,
   "maxRows": null,
+  "maxHeightPercent": 100,
   "volume": 100,
   "nativeBinary": "/optional/custom/pi-video-tui-native"
 }
@@ -108,11 +109,12 @@ pi install /Users/liuqingyuan/work/pi-workspace/pi-video-tui
 | `videoPath` | 可读文件路径 | 当前五条悟视频路径 |
 | `fps` | 1–60 | `15` |
 | `maxWidth` | `null` 或 20–1024 列；可选宽度上限 | `null`（终端可用宽度） |
-| `maxRows` | `null` 或 1–512 行；可选高度上限 | `null`（输入区上方可用高度） |
+| `maxRows` | `null` 或 1–512 行；独立绝对高度上限 | `null` |
+| `maxHeightPercent` | 1–100；layout-available rows 的最大使用比例 | `100` |
 | `volume` | 0–100 | `100` |
 | `nativeBinary` | 可执行文件路径或省略 | 自动查找 |
 
-早期配置中的 `minRows` 仍会被接受以便迁移，但响应式 Widget 不再使用该字段。
+`maxHeightPercent` 是最大 render box 比例，不保证实际媒体占满该高度；native 仍按 aspect-correct geometry 最大内接。需要边播放边查看 conversation 时，推荐从 `50` 开始。较低比例可避免普通 tail-only 流式更新反复重画视频，但 extension 无法保证任意长度 Markdown 回溯永远不触发 Pi core full redraw。
 
 环境覆盖：
 
@@ -122,7 +124,7 @@ export PI_VIDEO_TUI_NATIVE=/path/to/pi-video-tui-native
 export PI_VIDEO_TUI_DISABLED=1
 ```
 
-旧 `PI_VIDEO_INTRO_VIDEO`、`PI_VIDEO_INTRO_NATIVE`、`PI_VIDEO_INTRO_DISABLED` 仍兼容；新变量与旧变量同时存在时使用新变量。
+环境覆盖只支持以上三个 canonical `PI_VIDEO_TUI_*` 名称；布局比例只通过 JSON 配置。
 
 ## 可行性探针
 

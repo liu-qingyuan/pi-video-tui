@@ -5,7 +5,7 @@
 ## Automated suites
 
 ```text
-TypeScript: 11 files, 43 tests passed
+TypeScript: 11 files, 45 tests passed
 Rust: 11 tests passed (protocol validation, aligned renderer, native autofit, render-frame classification, rotation filtering, frame-rate gate, latest-frame output)
 TypeScript typecheck: passed
 rustfmt: passed
@@ -18,7 +18,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - fragmented PIV1 message parsing；
 - `rgb0` stride padding；
 - true-color half-block mapping；
-- config layering, legacy `pi-video-intro.json` / `PI_VIDEO_INTRO_*` / `minRows` migration, and validation；
+- canonical config layering, `maxHeightPercent` validation, ignored intro files/env, and ordinary unknown-key rejection for `minRows`；
 - latest-frame replacement and resize deduplication；
 - render-box Widget Interface, zero-row startup, arbitrary FRAME geometry, cached-frame resize reuse, stale-frame rejection, and dismissal；
 - startup-only lifecycle gate；
@@ -27,7 +27,7 @@ npm audit --omit=dev: 0 vulnerabilities
 - slow-pipe latest-frame replacement；
 - stdin `EPIPE` handling and exact first Widget size；
 - Escape/Ctrl+C-only dismissal and character-key passthrough；
-- `aboveEditor` Widget placement, responsive conversation viewport budgeting, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race；
+- `aboveEditor` Widget placement, layout-available percentage capping, multiline editor sizing, Ghostty output workaround, immediate handler completion, keyed cleanup, and shutdown/config-load race；
 - real Pi TUI differential rendering: simultaneous conversation/video updates remain incremental and do not emit a full-screen clear；
 - acceptance ANSI phase classification、headless screen/layout replay、native/screen 双重 frame progression、真实 Widget lifecycle、strict machine verdict、deterministic OpenAI SSE/handler drain、PTY input/resize、PIV1 proxy transparency/signal forwarding 和 timeout process-group cleanup。
 
@@ -45,9 +45,9 @@ npm run acceptance:tui -- \
 
 | 场景 | 结果 | 关键证据 |
 | --- | --- | --- |
-| `baseline` | pass | `120x40`，stream phase 内 74 个 PIV1 sequence/3 个 screen signature、28/28 完整视频行、0 streaming clear、0 resize、0 残留。 |
-| `resize` | pass | `120x40 -> 160x50`，settled phase 后 11 个 sequence/2 个 screen signature、1 次预期 full redraw、1 条 `resize 160 72`、稳定阶段 0 clear。 |
-| `editor-wrap` | pass | stream phase 内 62 个 sequence/2 个 screen signature；500+ 字符使 box `120x56 -> 120x48 -> 120x56`，消息完整到达 provider，streaming clear 为 0。 |
+| `baseline` | pass | `maxHeightPercent: 50`、`120x40`，stream phase 内 75 个 PIV1 sequence/3 个 screen signature、16/16 完整视频行、0 streaming clear、0 resize、0 残留。 |
+| `resize` | pass | `120x40 -> 160x50`，settled phase 后 12 个 sequence/2 个 screen signature、1 次预期 full redraw、1 条 `resize 160 42`、稳定阶段 0 clear。 |
+| `editor-wrap` | pass | stream phase 内 62 个 sequence/2 个 screen signature；500+ 字符使 box `120x32 -> 120x28 -> 120x32`，消息完整到达 provider，streaming clear 为 0。 |
 | `eof` | pass | 31.2 秒媒体输出完整 468 个 sequence，END reason 为 `eof`，Widget 移除，0 残留。 |
 | `ctrl-c` | pass | 第一次 Ctrl+C END reason 为 `stopped`，`q ACCEPTANCE_CTRL_C_KEPT` 随后完整提交。 |
 | `ctrl-d` | pass | 空 editor 触发 Pi code 0 shutdown，真实 `setWidget` mount/remove 各 1 次，END reason 为 `stopped`，0 残留。 |
@@ -105,11 +105,11 @@ remaining pi-video-tui-native processes: 0
 
 另在视频播放中对空 editor 发送 Ctrl+D，Pi 通过 `session_shutdown` 正常退出且 sidecar 已释放。播放期间提交 `/reload` 也会移除旧 Widget 并将 sidecar 降到 0；新 session 的 reason 为 `reload`，不会重复播放。
 
-本次回归使用本地确定性 provider 在真实 Pi 0.81.1 PTY 中持续发送 120 个 assistant token，同时输入普通字符、`q` 和 Enter。修复前 `120×40` 的 84 个相关快照保持 `conversation -> video -> editor`，视频屏幕位置和 native box 均未变化，但 conversation 位于 viewport 之外，产生 119 次 `CSI 2J/H/3J` 整屏 clear。加入 responsive conversation 预算后，181 个相关快照中视频固定在屏幕第 7 行，28 行全部可见，得到 70 个不同帧、0 次整屏 clear、0 条 resize；Escape 后 Widget 与 sidecar 均移除。
+本次回归使用本地确定性 provider 在真实 Pi 0.81.1 PTY 中持续发送 assistant tokens，同时输入普通字符、`q` 和 Enter。最初未保留 conversation 空间的 `120×40` 场景产生 119 次 `CSI 2J/H/3J` 整屏 clear；固定 1/8 预算原型随后证明 extension-only cap 可以让普通流式更新保持增量。最终实现改为用户配置的 `maxHeightPercent`，不再硬编码该预算。
 
-固定尺寸 PTY 中，`120×40` 的最大 box 为 `120×56` pixels，16:9 fixture 输出 `99×56`（28 terminal rows）；`160×50` 的最大 box 为 `160×72`，输出 `128×72`（36 rows）。播放中从 `120×40` resize 到 `160×50` 时只发生 1 次预期整屏 redraw 和 1 条 `resize 160 72`，之后 79 个不同帧继续推进。`80×24` 与 `160×50` 的持续输入/流式场景分别保持 14/36 个完整视频行，均为 0 次整屏 clear 和 0 条 resize。
+最终 50% 验收中，`120×40` 的最大 box 为 `120×32` pixels（16 terminal rows）；resize 到 `160×50` 后为 `160×42`（21 rows）。整个 resize 只发生 1 次预期整屏 redraw 和 1 条 `resize 160 42`，settled phase 后 12 个 native sequence/2 个 screen signature 继续推进且稳定阶段 0 clear。
 
-输入额外 500 个字符使 editor 从 1 行增长到 5 行，再按 Enter 提交：每次真实折行及提交恢复共产生恰好 5 条 native resize，整段仍为 0 次整屏 clear，提交后视频回到原屏幕行。Ctrl+C 路径中第一次 Ctrl+C 只关闭视频，editor 内容在 Widget 移除后的快照中仍可见；空 editor Ctrl+D 在约 0.8 秒内完成 stop 和 code 0 teardown。6.016 秒中文路径音视频 fixture 自然 EOF 后同样移除 Widget、保留 editor，且无残留进程。
+输入额外 500+ 字符并按 Enter 提交时，box 只发生 `120×32 -> 120×28 -> 120×32` 两次有效 resize，整段 streaming clear 为 0，完整消息到达 provider。Ctrl+C 路径中第一次 Ctrl+C 只关闭视频；空 editor Ctrl+D 完成 code 0 teardown。中文加空格路径、自然 EOF、Ghostty writer restoration 和所有场景的零残留均由同一仓库验收命令覆盖。
 
 任意比例 fixtures 继续通过直接 render-box 回归：在 `160×86` box 中得到 4:3 `114×86`、9:16 `48×86`、21:9 `158×68`、container-metadata-rotated 3:4 `64×86`，全部水平居中。另验证 1:1 `86×86`、SAR 16:15 的 720×576 素材输出 4:3 `114×86`，以及同一 SAR 素材叠加 container rotation 后在 80×40 box 输出 3:4 `30×40`。每类检查 10 个纯白 framebuffer，四边最小亮度均为 255，确认没有 letterbox；90/180/270° 四色象限的方向均正确；180° `--max-frames 1` 首帧重复 100 次均已是正确方向，验证 unpause 不会越过异步 rotation command barrier。尝试扩大 21:9 surface 到 `159×68` 或 `160×68` 时边缘亮度会降到 0，因此 `158×68` 是当前 half-block 量化下的最大无整像素黑边尺寸。
 

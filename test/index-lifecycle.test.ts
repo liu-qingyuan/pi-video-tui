@@ -7,6 +7,7 @@ const configMocks = vi.hoisted(() => {
     fps: 15,
     maxWidth: null,
     maxRows: null,
+    maxHeightPercent: 50,
     volume: 0,
     nativeBinary: undefined,
   };
@@ -133,16 +134,16 @@ describe("video TUI lifecycle", () => {
     );
 
     harness.getWidget()?.render(120);
-    expect(nativeMocks.instances[0]?.start).toHaveBeenCalledWith(120, 56);
+    expect(nativeMocks.instances[0]?.start).toHaveBeenCalledWith(120, 32);
 
     harness.setEditorText(Array(10).fill("line").join("\n"));
     harness.getWidget()?.render(120);
-    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(120, 38);
+    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(120, 24);
 
     harness.setEditorText("");
     harness.tui.terminal.rows = 50;
     harness.getWidget()?.render(160);
-    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(160, 72);
+    expect(nativeMocks.instances[0]?.resize).toHaveBeenLastCalledWith(160, 42);
 
     const inputListener = harness.getInputListener();
     expect(inputListener?.("q")).toBeUndefined();
@@ -154,6 +155,19 @@ describe("video TUI lifecycle", () => {
     expect(nativeMocks.instances[0]?.stop).toHaveBeenCalledOnce();
     expect(harness.unsubscribe).toHaveBeenCalledOnce();
     expect(harness.setWidget).toHaveBeenLastCalledWith("pi-video-tui", undefined);
+  });
+
+  it("uses the stricter percentage and absolute row caps", async () => {
+    configMocks.loadVideoTuiConfig.mockResolvedValueOnce({
+      ...configMocks.config,
+      maxRows: 10,
+    });
+    const harness = createHarness();
+
+    await harness.handlers.get("session_start")?.({ reason: "startup" }, harness.ctx);
+    harness.getWidget()?.render(120);
+
+    expect(nativeMocks.instances[0]?.start).toHaveBeenCalledWith(120, 20);
   });
 
   it("does not mount after shutdown wins a configuration-load race", async () => {

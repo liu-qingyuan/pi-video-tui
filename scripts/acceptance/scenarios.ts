@@ -6,6 +6,7 @@ export const ACCEPTANCE_CTRL_C_MESSAGE = "q ACCEPTANCE_CTRL_C_KEPT";
 export const ACCEPTANCE_EDITOR_WRAP_MESSAGE = `q EDITOR_WRAP_${"0123456789".repeat(50)}`;
 export const ACCEPTANCE_REPLY_TAIL = "ACCEPTANCE_REPLY_TAIL";
 export const GHOSTTY_RESTORED_MARKER = "WRITER_RESTORED";
+export const ACCEPTANCE_MAX_HEIGHT_PERCENT = 50;
 
 export const SCENARIO_NAMES = [
   "baseline",
@@ -114,9 +115,10 @@ export function buildScenarioPlan(
       const target = initialSize.columns === 160 && initialSize.rows === 50
         ? { columns: 120, rows: 40 }
         : { columns: 160, rows: 50 };
+      const layoutAvailableRows = Math.max(1, target.rows - 6 - 1);
       const expectedPixelHeight = Math.max(
         1,
-        target.rows - 6 - 1 - Math.ceil(target.rows / 8),
+        Math.floor((layoutAvailableRows * ACCEPTANCE_MAX_HEIGHT_PERCENT) / 100),
       ) * 2;
       return {
         name,

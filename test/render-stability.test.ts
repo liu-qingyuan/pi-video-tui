@@ -53,7 +53,7 @@ describe("streaming render stability", () => {
       "status",
       "spacer",
     ]);
-    const videoRows = computeAvailableVideoRows(terminal.rows, terminal.columns, "");
+    const videoRows = computeAvailableVideoRows(terminal.rows, terminal.columns, "", 50);
     const video = new MutableLines(Array(videoRows).fill("frame-a"));
     const editorAndFooter = new MutableLines(["editor-1", "editor-2", "editor-3", "footer", "footer-spacer"]);
     tui.addChild(conversation);

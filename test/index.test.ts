@@ -17,11 +17,15 @@ describe("shouldAutoplay", () => {
 });
 
 describe("computeAvailableVideoRows", () => {
-  it("reserves responsive conversation rows and shrinks for the visible editor", () => {
-    expect(computeAvailableVideoRows(40, 120, "")).toBe(28);
-    expect(computeAvailableVideoRows(40, 120, Array(10).fill("line").join("\n"))).toBe(19);
-    expect(computeAvailableVideoRows(40, 20, "x".repeat(30))).toBe(26);
-    expect(computeAvailableVideoRows(80, 120, "")).toBe(63);
+  it("caps layout-available rows by the configured height percentage", () => {
+    expect(computeAvailableVideoRows(40, 120, "", 100)).toBe(33);
+    expect(computeAvailableVideoRows(40, 120, "", 50)).toBe(16);
+    expect(
+      computeAvailableVideoRows(40, 120, Array(10).fill("line").join("\n"), 50),
+    ).toBe(12);
+    expect(computeAvailableVideoRows(40, 20, "x".repeat(30), 50)).toBe(15);
+    expect(computeAvailableVideoRows(80, 120, "", 75)).toBe(54);
+    expect(computeAvailableVideoRows(1, 1, "", 1)).toBe(1);
   });
 });
 

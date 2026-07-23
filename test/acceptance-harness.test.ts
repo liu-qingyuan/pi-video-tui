@@ -78,7 +78,7 @@ describe("acceptance harness", () => {
     });
     expect(reverseResize.actions).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: "resize", columns: 120, rows: 40 }),
-      expect.objectContaining({ type: "wait-file", contains: '\"line\":\"resize 120 56\"' }),
+      expect.objectContaining({ type: "wait-file", contains: '\"line\":\"resize 120 32\"' }),
     ]));
 
     const editorWrap = buildScenarioPlan("editor-wrap", {
